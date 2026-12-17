@@ -10,11 +10,15 @@ from flask import (Flask, abort, flash, jsonify, redirect, render_template, requ
 from . import catalogo as C
 from . import foto as F
 from . import ricerca_isbn as R
+from . import rete
+from . import sincronizzazione as S
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
 CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
+VERSIONE_APP = "2"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
 def create_app(cartella_dati=None):
@@ -48,11 +52,12 @@ def create_app(cartella_dati=None):
 
     @app.context_processor
     def comuni():
-        return {"foto_attiva": bool(chiave_api())}
+        return {"foto_attiva": bool(chiave_api()), "rete": app.config.get("RETE")}
 
     @app.before_request
     def serve_il_catalogo():
-        libere = {"impostazioni", "carica", "static"}
+        libere = {"impostazioni", "carica", "static", "app_pagina", "app_manifest", "app_sw",
+                  "dispositivi", "certificato"}
         if request.endpoint not in libere and not cat.esiste():
             return redirect(url_for("impostazioni"))
 
@@ -166,6 +171,57 @@ def create_app(cartella_dati=None):
             except R.IsbnNonValido:
                 pass
         return jsonify(ok=True, campi=campi, fonte=fonte, doppioni=_descrivi_doppioni(libri, campi))
+
+    # ------------------------------------------------------------ app per iPad e telefoni
+
+    @app.route("/app/")
+    def app_pagina():
+        return render_template("app.html", versione=VERSIONE_APP)
+
+    @app.route("/app/manifest.webmanifest")
+    def app_manifest():
+        dati = {
+            "name": "Biblioteca", "short_name": "Biblioteca",
+            "start_url": url_for("app_pagina"), "scope": url_for("app_pagina"),
+            "display": "standalone", "background_color": "#faf8f4", "theme_color": "#7a3b2e",
+            "icons": [{"src": url_for("static", filename="icona-180.png"), "sizes": "180x180", "type": "image/png"},
+                      {"src": url_for("static", filename="icona-192.png"), "sizes": "192x192", "type": "image/png",
+                       "purpose": "any maskable"},
+                      {"src": url_for("static", filename="icona-512.png"), "sizes": "512x512", "type": "image/png",
+                       "purpose": "any maskable"}],
+        }
+        risposta = jsonify(dati)
+        risposta.mimetype = "application/manifest+json"
+        return risposta
+
+    @app.route("/app/sw.js")
+    def app_sw():
+        file = [url_for("app_pagina"), url_for("app_manifest")] + [
+            url_for("static", filename=f, v=VERSIONE_APP) for f in FILE_APP]
+        risposta = app.response_class(render_template("app_sw.js", versione=VERSIONE_APP, file=file),
+                                      mimetype="application/javascript")
+        risposta.headers["Cache-Control"] = "no-cache"
+        return risposta
+
+    @app.route("/app/sincronizza", methods=["POST"])
+    def app_sincronizza():
+        if not cat.esiste():
+            return jsonify(errore="Sul Mac non c'è ancora il catalogo: caricalo da Impostazioni."), 409
+        richiesta = request.get_json(silent=True) or {}
+        esiti = S.registra(cat, dati, richiesta.get("libri"))
+        return jsonify(esiti=esiti, copia=S.copia_per_app(cat))
+
+    @app.route("/dispositivi")
+    def dispositivi():
+        return render_template("dispositivi.html", impronta=rete.impronta_ca(dati))
+
+    @app.route("/dispositivi/certificato-biblioteca.crt")
+    def certificato():
+        percorso = os.path.join(dati, "certificati", "ca.pem")
+        if not os.path.exists(percorso):
+            abort(404)
+        return send_file(percorso, mimetype="application/x-x509-ca-cert", as_attachment=True,
+                         download_name="certificato-biblioteca.crt")
 
     # ------------------------------------------------------------ file e impostazioni
 

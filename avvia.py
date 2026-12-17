@@ -1,7 +1,8 @@
 """Avvia la Biblioteca e apre il browser.
 
     python avvia.py           solo su questo computer
-    python avvia.py --rete    anche da iPad e telefono collegati allo stesso Wi-Fi
+    python avvia.py --rete    anche da iPad e telefoni collegati allo stesso Wi-Fi (con https,
+                              necessario all'app che funziona anche lontano dal Mac)
 
 Per chiudere il programma chiudi questa finestra o premi Ctrl+C.
 """
@@ -13,9 +14,10 @@ import webbrowser
 
 from cheroot import wsgi
 
-from biblio import create_app
+from biblio import CARTELLA_DATI, create_app, rete
 
-PORTA = int(os.environ.get("BIBLIOTECA_PORTA", "8100"))   # la Cartella Clinica usa la 8000
+PORTA = int(os.environ.get("BIBLIOTECA_PORTA", "8100"))              # la Cartella Clinica usa 8000 e 8443
+PORTA_HTTPS = int(os.environ.get("BIBLIOTECA_PORTA_HTTPS", "8143"))
 
 
 def _in_uso(porta):
@@ -24,37 +26,62 @@ def _in_uso(porta):
         return s.connect_ex(("127.0.0.1", porta)) == 0
 
 
-def _indirizzo_locale():
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.168.1.1", 80))      # nessun dato inviato: serve solo a sapere l'indirizzo nella rete
-            return s.getsockname()[0]
-    except OSError:
-        return None
-
-
 def main():
     locale = f"http://127.0.0.1:{PORTA}/"
-    if _in_uso(PORTA):
-        print("La Biblioteca è già aperta in un'altra finestra: apro il browser.")
-        webbrowser.open(locale)
-        return
     in_rete = "--rete" in sys.argv
-    server = wsgi.Server(("0.0.0.0" if in_rete else "127.0.0.1", PORTA), create_app())
+    if _in_uso(PORTA):
+        print("=" * 66)
+        print("  La Biblioteca è già aperta in un'altra finestra del Terminale.")
+        if in_rete and not _in_uso(PORTA_HTTPS):
+            print("  Ma è aperta SOLO PER QUESTO COMPUTER: iPad e telefoni non la raggiungono.")
+            print("  Chiudi l'altra finestra (Ctrl+C), poi fai di nuovo doppio clic su «Avvia Biblioteca».")
+        else:
+            print("  Apro il browser sul programma già in esecuzione: questa finestra si può chiudere.")
+            webbrowser.open(locale)
+        print("=" * 66)
+        return
+
+    app = create_app()
+    server = []
+    if in_rete:
+        from cheroot.ssl.builtin import BuiltinSSLAdapter
+        nomi = [rete.nomi_host()[0]] + rete.indirizzi_locali()
+        app.config["RETE"] = {"https": [], "http": [f"http://{h}:{PORTA}/" for h in nomi]}
+        try:
+            cert, chiave = rete.prepara_certificati(CARTELLA_DATI)
+            app.config["RETE"]["https"] = [f"https://{h}:{PORTA_HTTPS}/" for h in nomi]
+            s_https = wsgi.Server(("0.0.0.0", PORTA_HTTPS), app, numthreads=8)
+            s_https.ssl_adapter = BuiltinSSLAdapter(cert, chiave)
+            server.append(s_https)
+        except rete.ErroreCertificati as e:
+            print(f"\nATTENZIONE: {e}\nL'app per iPad e telefoni funzionerà solo collegata al Mac.\n")
+    server.insert(0, wsgi.Server(("0.0.0.0" if in_rete else "127.0.0.1", PORTA), app, numthreads=8))
+
     print("=" * 66)
     print(f"  Biblioteca aperta: {locale}")
     if in_rete:
-        ip = _indirizzo_locale()
-        if ip:
-            print(f"  Da iPad o telefono (stesso Wi-Fi): http://{ip}:{PORTA}/")
+        r = app.config["RETE"]
+        if r["https"]:
+            print("  App per iPad e telefoni (stesso Wi-Fi):")
+            for i in r["https"]:
+                print(f"      {i}app/")
+        if r["http"]:
+            print(f"  Prima volta su un iPad o telefono: {r['http'][-1]}dispositivi")
     print("  Per chiudere il programma chiudi questa finestra (o premi Ctrl+C).")
     print("=" * 66)
     if "--no-browser" not in sys.argv:
-        threading.Timer(1.0, lambda: webbrowser.open(locale)).start()
+        apri = threading.Timer(1.0, lambda: webbrowser.open(locale))
+        apri.daemon = True
+        apri.start()
+    for s in server[1:]:
+        threading.Thread(target=s.safe_start, daemon=True).start()
     try:
-        server.start()
+        server[0].safe_start()
     except KeyboardInterrupt:
-        server.stop()
+        pass
+    finally:
+        for s in server:
+            s.stop()
 
 
 if __name__ == "__main__":

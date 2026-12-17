@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block titolo %}iPad e telefoni – Biblioteca{% endblock %}
+{% block contenuto %}
+<h1>iPad e telefoni</h1>
+<p>L'app della biblioteca si installa sulla schermata Home di iPad, iPhone e telefoni Android. Funziona
+  <strong>anche lontano dal Mac</strong>: consulti il catalogo e inserisci i nuovi acquisti (codice a barre compreso);
+  quando torni sullo stesso Wi-Fi del Mac, con il programma aperto, i libri inseriti vengono registrati nel catalogo
+  e l'app riceve la copia aggiornata.</p>
+
+{% if not impronta %}
+  <div class="avviso attenzione">Il certificato della biblioteca non è ancora stato creato. Avvia il programma sul Mac
+    con <strong>«Avvia Biblioteca.command»</strong> (modalità rete), poi riapri questa pagina.</div>
+{% else %}
+<p class="nota">Da fare <strong>una sola volta</strong> per ogni dispositivo, collegato allo stesso Wi-Fi del Mac e con
+  il programma aperto. Conviene aprire questa pagina direttamente dal dispositivo:
+  {% if rete %}{% for i in rete.http %}<code>{{ i }}dispositivi</code>{% if not loop.last %} oppure {% endif %}{% endfor %}{% endif %}</p>
+
+<nav class="linguette">
+  <a href="#ipad" class="attiva" onclick="return scegli('ipad', this)">iPad e iPhone</a>
+  <a href="#android" onclick="return scegli('android', this)">Telefono Android</a>
+</nav>
+
+<section class="riquadro" id="sezione-ipad">
+  <h2>1. Installa il certificato della biblioteca</h2>
+  <p>Serve perché l'app possa funzionare anche senza il Mac (e per la fotocamera dal vivo).</p>
+  <ol>
+    <li>Da <strong>Safari</strong> tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
+      e conferma con <em>Consenti</em>.</li>
+    <li>Apri <strong>Impostazioni</strong> → in alto compare <em>Profilo scaricato</em> → <strong>Installa</strong>
+      (serve il codice del dispositivo).</li>
+    <li><strong>Impostazioni → Generali → Info → Impostazioni certificati attendibili</strong>: attiva l'interruttore
+      per <em>Biblioteca…</em></li>
+  </ol>
+  <h2>2. Installa l'app</h2>
+  <ol>
+    <li>In Safari apri {% if rete %}<a href="{{ rete.https[0] }}app/">{{ rete.https[0] }}app/</a>{% if rete.https|length > 1 %}
+      (se non si apre: {% for i in rete.https[1:] %}<code>{{ i }}app/</code>{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}
+      {% else %}l'indirizzo <code>https://…:8143/app/</code> che compare nella finestra del programma sul Mac{% endif %}.</li>
+    <li>Tocca <strong>Condividi</strong> (il quadrato con la freccia) → <strong>Aggiungi alla schermata Home</strong>.</li>
+    <li>Apri l'icona <em>Biblioteca</em>: scarica da sola la copia del catalogo.</li>
+  </ol>
+  <p class="nota">Usa sempre l'icona sulla schermata Home, non la pagina in Safari: così la copia e i libri inseriti
+    restano salvati sul dispositivo.</p>
+</section>
+
+<section class="riquadro" id="sezione-android" hidden>
+  <h2>1. Installa il certificato della biblioteca</h2>
+  <ol>
+    <li>Da <strong>Chrome</strong> tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
+      (finisce nei Download).</li>
+    <li>Apri <strong>Impostazioni</strong> del telefono e cerca <strong>certificato</strong>; scegli <strong>Certificato CA</strong>
+      (di solito in <em>Sicurezza → Altre impostazioni di sicurezza → Installa un certificato</em>; cambia un po' da marca a marca).</li>
+    <li>Al messaggio di avviso tocca <strong>Installa comunque</strong> e scegli <code>certificato-biblioteca.crt</code>.</li>
+  </ol>
+  <h2>2. Installa l'app</h2>
+  <ol>
+    <li>In Chrome apri {% if rete %}{% set numerici = rete.https[1:] or rete.https %}<a href="{{ numerici[0] }}app/">{{ numerici[0] }}app/</a>
+      {% else %}l'indirizzo con i numeri <code>https://…:8143/app/</code> che compare nella finestra del programma sul Mac{% endif %}.</li>
+    <li>Menu <strong>⋮</strong> → <strong>Installa app</strong> (oppure <em>Aggiungi a schermata Home</em>).</li>
+    <li>Apri l'icona <em>Biblioteca</em>.</li>
+  </ol>
+</section>
+
+<p class="nota">Impronta del certificato, per controllo: <code>{{ impronta }}</code></p>
+{% endif %}
+
+<section class="riquadro">
+  <h2>Come si usa fuori casa</h2>
+  <ul>
+    <li><strong>Consultare</strong>: il catalogo è sempre disponibile, aggiornato all'ultima sincronizzazione.</li>
+    <li><strong>Inserire un acquisto</strong>: foto o inquadratura del codice a barre, oppure l'ISBN. Se il telefono ha
+      internet i dati si compilano da soli; altrimenti si scrivono a mano. Il numero di inventario è proposto dall'app.</li>
+    <li><strong>Al ritorno</strong>: apri l'app collegato al Wi-Fi del Mac (con il programma aperto) e i libri vengono
+      registrati da soli. Se nel frattempo un numero di inventario è stato usato da un altro libro, il libro riceve il
+      primo numero libero e l'app avvisa di correggere l'etichetta.</li>
+    <li>La <strong>foto del frontespizio</strong> funziona solo collegati al Mac (la chiave API resta sul Mac).</li>
+  </ul>
+</section>
+
+<script>
+  function scegli(quale, link) {
+    document.getElementById('sezione-ipad').hidden = quale !== 'ipad';
+    document.getElementById('sezione-android').hidden = quale !== 'android';
+    document.querySelectorAll('.linguette a').forEach(a => a.classList.toggle('attiva', a === link));
+    return false;
+  }
+  if (/Android/i.test(navigator.userAgent)) scegli('android', document.querySelector('.linguette a[href="#android"]'));
+</script>
+{% endblock %}

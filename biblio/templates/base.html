@@ -12,6 +12,7 @@
   <nav>
     <a href="{{ url_for('elenco') }}" class="{{ 'attivo' if request.endpoint == 'elenco' }}">Catalogo</a>
     <a href="{{ url_for('nuovo') }}" class="{{ 'attivo' if request.endpoint == 'nuovo' }}">+ Nuovo acquisto</a>
+    <a href="{{ url_for('dispositivi') }}" class="{{ 'attivo' if request.endpoint == 'dispositivi' }}">iPad e telefoni</a>
     <a href="{{ url_for('impostazioni') }}" class="{{ 'attivo' if request.endpoint == 'impostazioni' }}">Impostazioni</a>
   </nav>
 </header>

@@ -1,0 +1,30 @@
+/* App per iPad e telefoni (si aggiunge a stile.css) */
+body.app { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+.app main { padding: 12px 14px 20px; max-width: 900px; }
+.app-testa { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: #fff; border-bottom: 1px solid var(--linea);
+  position: sticky; top: 0; z-index: 5; }
+.app-testa .stato { font-size: 12px; color: var(--tenue); }
+.app-testa .bottone { padding: 6px 10px; white-space: nowrap; }
+.app input, .app select, .app textarea { font-size: 16px; }   /* evita lo zoom automatico di iOS */
+.schede { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid var(--linea);
+  padding-bottom: env(safe-area-inset-bottom); z-index: 6; }
+.schede button { flex: 1; border: 0; background: none; padding: 8px 4px 10px; font: inherit; font-size: 20px; color: var(--tenue);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+.schede button span { font-size: 12px; }
+.schede button.attiva { color: var(--accento); }
+.lista { list-style: none; padding: 0; margin: 0; background: #fff; border: 1px solid var(--linea); border-radius: 10px; }
+.lista li { padding: 10px 12px; border-bottom: 1px solid #f0ebe3; cursor: pointer; }
+.lista li:last-child { border-bottom: 0; }
+.lista .riga2 { font-size: 13px; color: var(--tenue); margin-top: 2px; }
+.lista li.vuoto { color: var(--tenue); cursor: default; }
+.rosso { color: var(--errore) !important; }
+.azioni-voce { display: flex; gap: 8px; margin-top: 8px; }
+#cerca { margin-bottom: 6px; }
+.app .rapido { margin-bottom: 12px; }
+.app .rapido .in-linea { margin-bottom: 10px; }
+.dettaglio { background: #fff; border: 1px solid var(--linea); border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+.dettaglio dt { font-size: 12px; color: var(--tenue); margin-top: 8px; }
+.dettaglio dd { margin: 0; }
+#messaggi .avviso { font-size: 14px; }
+@media (max-width: 760px) { .app .griglia { grid-template-columns: 1fr 1fr; } }

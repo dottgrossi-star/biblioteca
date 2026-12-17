@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Biblioteca</title>
+<link rel="manifest" href="{{ url_for('app_manifest') }}">
+<meta name="theme-color" content="#7a3b2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Biblioteca">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icona-180.png', v=versione) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='stile.css', v=versione) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=versione) }}">
+</head>
+<body class="app">
+<header class="app-testa">
+  <div>
+    <div class="marchio">Biblioteca</div>
+    <div class="stato" id="stato">Apertura…</div>
+  </div>
+  <button class="bottone" id="sincronizza">⟳ Sincronizza</button>
+</header>
+
+<main>
+  <div id="messaggi"></div>
+
+  <!-- Catalogo -->
+  <section id="vista-catalogo" class="vista">
+    <input type="search" id="cerca" placeholder="Cerca autore, titolo, editore, ISBN, inventario…">
+    <p class="nota" id="conteggio"></p>
+    <ul class="lista" id="lista"></ul>
+  </section>
+
+  <!-- Nuovo acquisto -->
+  <section id="vista-nuovo" class="vista" hidden>
+    <div class="rapido">
+      <form id="modulo-isbn" class="in-linea" autocomplete="off">
+        <input id="isbn" inputmode="numeric" placeholder="ISBN (o lettore di codici)">
+        <button class="bottone primario">Cerca</button>
+      </form>
+      <div class="pulsanti-foto">
+        <button type="button" class="bottone" id="avvia-camera" hidden>📷 Inquadra il codice</button>
+        <label class="bottone">🖼️ Foto del codice<input type="file" accept="image/*" capture="environment" id="foto-codice" hidden></label>
+        <label class="bottone">📖 Foto del libro<input type="file" accept="image/*" multiple id="foto-libro" hidden></label>
+      </div>
+      <div id="camera" hidden>
+        <video id="video" playsinline muted></video>
+        <button type="button" class="bottone" id="ferma-camera">Chiudi la fotocamera</button>
+      </div>
+      <div id="esito" class="esito" hidden></div>
+    </div>
+
+    <form id="scheda" class="scheda" autocomplete="off">
+      <input type="hidden" name="uuid">
+      <div class="griglia">
+        <label class="campo largo"><span>Autore</span><input name="Autore"></label>
+        <label class="campo largo"><span>Titolo</span><input name="Titolo" required></label>
+        <label class="campo largo"><span>Editore</span><input name="Editore" list="lista-Editore"></label>
+        <label class="campo"><span>ISBN</span><input name="ISBN" inputmode="numeric"></label>
+        <label class="campo"><span>Anno (Data)</span><input name="Data" inputmode="numeric"></label>
+        <label class="campo"><span>Pagine (Npag)</span><input name="Npag" inputmode="numeric"></label>
+        <label class="campo"><span>Lingua</span><input name="Lingua" list="lista-Lingua"></label>
+        <label class="campo importante"><span>Posizione</span><input name="Posizione" list="lista-Posizione"></label>
+        <label class="campo importante"><span>Inventario</span><input name="Inventario" required></label>
+        <label class="campo"><span>Serie</span><input name="Serie" list="lista-Serie"></label>
+        <label class="campo"><span>Dispnbl</span><input name="Dispnbl" list="lista-Dispnbl"></label>
+        <label class="campo largo"><span>Note 1 (es. «Op. orig. …»)</span><textarea name="Note 1" rows="2"></textarea></label>
+        <label class="campo largo"><span>Note 2 (es. «Traduzione a cura di …»)</span><textarea name="Note 2" rows="2"></textarea></label>
+      </div>
+      <div id="avvisi-scheda"></div>
+      <div class="azioni">
+        <button class="bottone primario" id="salva">Salva</button>
+        <button type="button" class="bottone" id="annulla-modifica" hidden>Annulla la modifica</button>
+      </div>
+    </form>
+    <datalist id="lista-Editore"></datalist><datalist id="lista-Lingua"></datalist>
+    <datalist id="lista-Posizione"></datalist><datalist id="lista-Serie"></datalist><datalist id="lista-Dispnbl"></datalist>
+  </section>
+
+  <!-- Da inviare al Mac -->
+  <section id="vista-coda" class="vista" hidden>
+    <p class="nota">Libri inseriti in questa app e non ancora registrati nel catalogo del Mac. Si inviano da soli
+      quando il Mac è raggiungibile (stesso Wi-Fi, programma aperto), oppure con «Sincronizza».</p>
+    <ul class="lista" id="coda"></ul>
+    <div id="registrati"></div>
+  </section>
+
+  <!-- Scheda di un libro del catalogo -->
+  <section id="vista-libro" class="vista" hidden>
+    <button class="bottone" id="torna">← Catalogo</button>
+    <dl class="dettaglio" id="dettaglio"></dl>
+  </section>
+</main>
+
+<nav class="schede">
+  <button data-vista="catalogo" class="attiva">📚<span>Catalogo</span></button>
+  <button data-vista="nuovo">＋<span>Nuovo</span></button>
+  <button data-vista="coda">⇪<span>Da inviare <b id="n-coda"></b></span></button>
+</nav>
+
+<script src="{{ url_for('static', filename='zxing.min.js', v=versione) }}"></script>
+<script src="{{ url_for('static', filename='codici.js', v=versione) }}"></script>
+<script src="{{ url_for('static', filename='regole.js', v=versione) }}"></script>
+<script src="{{ url_for('static', filename='app.js', v=versione) }}"></script>
+</body>
+</html>

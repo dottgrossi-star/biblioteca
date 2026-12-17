@@ -10,8 +10,8 @@ Cartella Clinica.
 - **Mac**: doppio clic su `Avvia Biblioteca.command` (la prima volta installa i componenti: serve
   internet e Python 3, da python.org).
 - **Windows**: doppio clic su `avvia_windows.bat`.
-- Si apre il browser su `http://127.0.0.1:8100/`. La finestra del Terminale mostra anche
-  l'indirizzo da usare con iPad o telefono collegati allo stesso Wi-Fi.
+- Si apre il browser su `http://127.0.0.1:8100/`. Finché il programma è aperto il Mac non va in stop,
+  così iPad e telefoni possono raggiungerlo.
 
 Al primo avvio il programma chiede il file Excel del catalogo: lo copia in `dati/catalogo.xlsx`
 e da lì in avanti lavora su quella copia (scaricabile da *Impostazioni → Scarica il catalogo Excel*).
@@ -59,6 +59,29 @@ traduttore, messi in *Note 1* e *Note 2* come nelle voci esistenti) vengono lett
 il servizio di intelligenza artificiale di Anthropic. Serve una chiave API (console.anthropic.com
 → API Keys) da incollare in *Impostazioni*; il costo è di pochi centesimi per libro. Le foto vengono
 inviate ad Anthropic solo quando le si sceglie con «Foto del libro»; tutto il resto funziona senza.
+
+## App per iPad e telefoni (anche lontano dal Mac)
+
+iPad, iPhone e telefoni Android installano l'app della biblioteca sulla schermata Home. L'app tiene
+sul dispositivo una copia del catalogo e funziona **anche senza il Mac**:
+
+- consultazione e ricerca nel catalogo;
+- inserimento dei nuovi acquisti con foto o inquadratura del codice a barre, oppure con l'ISBN. Se il
+  dispositivo ha internet i dati si compilano da soli (Google Books, Open Library), altrimenti si
+  scrivono a mano; numero di inventario proposto e avviso dei possibili doppioni anche offline;
+- i libri inseriti restano in «Da inviare» e vengono **registrati nel catalogo Excel del Mac** appena
+  l'app lo raggiunge (stesso Wi-Fi, programma aperto), oppure con «Sincronizza». Nello stesso momento
+  l'app riceve la copia aggiornata del catalogo.
+
+Se nel frattempo il numero di inventario scelto sul dispositivo è stato usato da un altro libro (inserito
+sul Mac o da un altro dispositivo), il libro riceve il primo numero libero e l'app avvisa di correggere
+l'etichetta. Un libro inviato due volte (per esempio se la risposta del Mac si è persa) viene registrato
+una volta sola. La foto del frontespizio funziona solo collegati al Mac, dove resta la chiave API.
+
+**Configurazione, una volta per dispositivo:** con il programma aperto sul Mac, dal dispositivo collegato
+allo stesso Wi-Fi apri l'indirizzo `http://…:8100/dispositivi` scritto nella finestra del Terminale
+(oppure, sul Mac, il menu *iPad e telefoni*). La pagina guida a installare il certificato della
+biblioteca (serve perché l'app funzioni senza il Mac) e ad aggiungere l'app alla schermata Home.
 
 ## Note
 

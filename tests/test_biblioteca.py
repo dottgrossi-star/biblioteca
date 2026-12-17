@@ -250,3 +250,56 @@ def test_api_foto_con_risposta(client, monkeypatch, senza_internet):
     r = client.post("/api/foto", data={"foto": (io.BytesIO(b"x"), "a.jpg", "image/jpeg")}).get_json()
     assert r["ok"] and r["campi"]["Autore"] == "Fromm E." and r["campi"]["Editore"] == "Mondadori ed. Milano"
     assert r["doppioni"]
+
+
+# ---------------------------------------------------------------- app per iPad e telefoni
+
+def test_pagine_dell_app(client):
+    assert "regole.js" in client.get("/app/").get_data(as_text=True)
+    sw = client.get("/app/sw.js").get_data(as_text=True)
+    assert "/static/app.js?v=" in sw and "/app/" in sw
+    assert client.get("/app/manifest.webmanifest").get_json()["start_url"] == "/app/"
+    assert client.get("/dispositivi").status_code == 200
+
+
+def test_sincronizzazione_registra_una_volta_sola(client, dati):
+    n = len(C.leggi_libri(dati / "catalogo.xlsx"))
+    libro = {"uuid": "abc-1", "Autore": "Ogden T. H.", "Titolo": "RISCOPRIRE LA PSICOANALISI",
+             "Inventario": "2038-2026", "Posizione": "D4"}
+    r = client.post("/app/sincronizza", json={"libri": [libro]}).get_json()
+    assert r["esiti"][0]["stato"] == "registrato" and r["esiti"][0]["inventario"] == "2038-2026"
+    assert len(r["copia"]["libri"]) == n + 1 and r["copia"]["prossimo_inventario"].startswith("2039-")
+    # la stessa voce inviata di nuovo (risposta persa) non crea un doppione
+    r = client.post("/app/sincronizza", json={"libri": [libro]}).get_json()
+    assert r["esiti"][0]["stato"] == "registrato"
+    assert len(C.leggi_libri(dati / "catalogo.xlsx")) == n + 1
+
+
+def test_sincronizzazione_numero_gia_usato(client, dati):
+    r = client.post("/app/sincronizza", json={"libri": [
+        {"uuid": "a", "Titolo": "PRIMO", "Inventario": "2003-2022"},        # già usato sul Mac
+        {"uuid": "b", "Titolo": "SECONDO", "Inventario": "2038-2026"},
+        {"uuid": "c", "Titolo": "", "Inventario": "2039-2026"},
+    ]}).get_json()
+    e = {x["uuid"]: x for x in r["esiti"]}
+    assert e["a"]["inventario"] != "2003-2022" and e["a"]["inventario_richiesto"] == "2003-2022"
+    assert e["b"]["inventario"] == "2038-2026"
+    assert e["c"]["stato"] == "rifiutato"
+    inventari = [l["Inventario"] for l in C.leggi_libri(dati / "catalogo.xlsx")]
+    assert len(inventari) == len(set(inventari))
+    assert len(os.listdir(dati / "copie")) == 1     # un solo salvataggio per tutto l'invio
+
+
+def test_sincronizzazione_vuota_manda_la_copia(client):
+    r = client.post("/app/sincronizza", json={}).get_json()
+    assert r["esiti"] == [] and r["copia"]["colonne"][0] == "Autore"
+
+
+def test_certificati(tmp_path):
+    import shutil as sh
+    if not sh.which("openssl"):
+        pytest.skip("openssl non disponibile")
+    from biblio import rete
+    cert, chiave = rete.prepara_certificati(str(tmp_path))
+    assert os.path.exists(cert) and os.path.exists(chiave)
+    assert rete.impronta_ca(str(tmp_path))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Avvio su Mac (doppio clic). Il programma è raggiungibile anche da iPad e telefono nello stesso Wi-Fi.
+# Avvio su Mac (doppio clic). Il programma è raggiungibile anche da iPad e telefoni nello stesso Wi-Fi.
 cd "$(dirname "$0")"
 
 errore() {
@@ -16,4 +16,5 @@ if [ ! -d .venv ]; then
 fi
 .venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt \
     || errore "Installazione dei componenti non riuscita. Controlla la connessione a internet e riprova."
-exec .venv/bin/python avvia.py --rete
+# caffeinate: il Mac non va in stop finché il programma è aperto (iPad e telefoni devono raggiungerlo)
+exec caffeinate -i .venv/bin/python avvia.py --rete

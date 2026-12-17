@@ -374,6 +374,16 @@ class Catalogo:
             self._salva(libri, "aggiunta")
             return pos
 
+    def aggiungi_molti(self, nuovi, motivo="app"):
+        """Aggiunge più libri con un solo salvataggio (e una sola copia di sicurezza)."""
+        with self._lock:
+            if not nuovi:
+                return
+            libri = self.libri()
+            for libro in nuovi:
+                libri.insert(posizione_inserimento(libri, libro), libro)
+            self._salva(libri, motivo)
+
     def modifica(self, indice, firma, libro):
         with self._lock:
             libri = self.libri()
