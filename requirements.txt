@@ -2,4 +2,4 @@ Flask>=3.0,<4
 cheroot>=10,<12
 openpyxl>=3.1
 certifi
-anthropic>=2.22
+anthropic>=2.22; python_version >= "3.10"   # solo per la lettura dalle foto

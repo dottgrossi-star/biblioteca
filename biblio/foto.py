@@ -55,6 +55,11 @@ def leggi(immagini, chiave_api):
     try:
         import anthropic
     except ImportError:
+        import sys
+        if sys.version_info < (3, 10):
+            raise FotoNonDisponibile("La lettura dalle foto richiede Python 3.10 o più recente (su questo computer c'è "
+                                     f"il {sys.version_info[0]}.{sys.version_info[1]}): installalo da python.org e "
+                                     "riavvia il programma, che lo userà da solo.")
         raise FotoNonDisponibile("Manca il componente «anthropic»: riavvia il programma con il collegamento a internet.")
 
     contenuto = []
