@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block titolo %}{{ 'Nuovo acquisto' if nuovo else libro['Titolo'] }} – Biblioteca{% endblock %}
+{% set etichette = {'Data': 'Anno (Data)', 'Npag': 'Pagine (Npag)', 'Note 1': 'Note 1 (es. «Op. orig. …»)',
+                    'Note 2': 'Note 2 (es. «Traduzione a cura di …»)', 'Tipo relazione': 'Tipo relazione (titoli uguali)'} %}
+{% macro campo(nome, classe='') %}
+  {% set v = libro[nome] or '' %}
+  <label class="campo {{ classe }}">
+    <span>{{ etichette.get(nome, nome) }}</span>
+    {% if nome in ('Note 1', 'Note 2') %}
+      <textarea name="{{ nome }}" rows="2">{{ v }}</textarea>
+    {% elif nome == 'Tipo relazione' %}
+      <select name="{{ nome }}">
+        <option value="">(automatico)</option>
+        {% for t in tipi_relazione %}<option {{ 'selected' if v == t }}>{{ t }}</option>{% endfor %}
+      </select>
+    {% else %}
+      <input name="{{ nome }}" value="{{ v }}" {% if nome in suggerimenti %}list="lista-{{ nome|replace(' ', '') }}"{% endif %}
+             {% if nome == 'Titolo' %}required{% endif %} autocomplete="off">
+    {% endif %}
+  </label>
+{% endmacro %}
+
+{% block contenuto %}
+<div class="intestazione">
+  <h1>{{ 'Nuovo acquisto' if nuovo else 'Scheda del libro' }}</h1>
+  {% if not nuovo %}<a class="bottone" href="{{ url_for('elenco', evidenzia=indice) }}#libro-{{ indice }}">← Torna al catalogo</a>{% endif %}
+</div>
+
+{% if ultimo %}
+  <p class="nota">Ultimo inserito: «{{ ultimo['Titolo'] }}» – {{ ultimo['Autore'] or '' }}, inv. {{ ultimo['Inventario'] }}.</p>
+{% endif %}
+
+{% if nuovo %}
+<section class="rapido" id="rapido">
+  <h2>Inserimento automatico</h2>
+  <div class="righe-rapido">
+    <form class="isbn" id="modulo-isbn" autocomplete="off">
+      <label for="isbn">Codice a barre / ISBN</label>
+      <div class="in-linea">
+        <input id="isbn" inputmode="numeric" placeholder="Passa il lettore o scrivi l'ISBN e premi Invio" autofocus>
+        <button class="bottone primario" type="submit">Cerca</button>
+      </div>
+    </form>
+    <div class="pulsanti-foto">
+      <button type="button" class="bottone" id="avvia-camera" hidden>📷 Inquadra il codice a barre</button>
+      <label class="bottone">🖼️ Foto del codice a barre
+        <input type="file" accept="image/*" capture="environment" id="foto-codice" hidden></label>
+      {% if foto_attiva %}
+      <label class="bottone">📖 Foto del libro (frontespizio, colophon…)
+        <input type="file" accept="image/*" multiple id="foto-libro" hidden></label>
+      {% endif %}
+    </div>
+  </div>
+  {% if not foto_attiva %}
+    <p class="nota">Per i libri senza codice a barre si possono leggere i dati da una foto del frontespizio:
+      si attiva in <a href="{{ url_for('impostazioni') }}">Impostazioni</a>.</p>
+  {% endif %}
+  <div id="camera" hidden>
+    <video id="video" playsinline muted></video>
+    <button type="button" class="bottone" id="ferma-camera">Chiudi la fotocamera</button>
+  </div>
+  <div id="esito" class="esito" hidden></div>
+</section>
+{% endif %}
+
+{% for e in errori %}<div class="avviso errore">{{ e }}</div>{% endfor %}
+{% for a in avvisi %}<div class="avviso attenzione">{{ a }}</div>{% endfor %}
+
+<form method="post" class="scheda" id="scheda">
+  {% if not nuovo %}<input type="hidden" name="firma" value="{{ firma }}">{% endif %}
+  <div class="griglia">
+    {{ campo('Autore', 'largo') }}
+    {{ campo('Titolo', 'largo') }}
+    {{ campo('Editore', 'largo') }}
+    {{ campo('ISBN') }}
+    {{ campo('Data') }}
+    {{ campo('Npag') }}
+    {{ campo('Lingua') }}
+    {{ campo('Serie') }}
+    {{ campo('Posizione', 'importante') }}
+    {{ campo('Inventario', 'importante') }}
+    {{ campo('Dispnbl') }}
+    {{ campo('Note 1', 'largo') }}
+    {{ campo('Note 2', 'largo') }}
+    {{ campo('Tipo relazione', 'largo') }}
+  </div>
+  {% if not nuovo and originale['N. voci con stesso titolo'] > 1 %}
+    <p class="nota">Altre voci con lo stesso titolo: {{ originale['Altre voci collegate'] }}</p>
+  {% endif %}
+
+  {% for nome, valori in suggerimenti.items() %}
+    <datalist id="lista-{{ nome|replace(' ', '') }}">{% for v in valori %}<option value="{{ v }}">{% endfor %}</datalist>
+  {% endfor %}
+
+  <div class="azioni">
+    {% if avvisi and not errori %}
+      <input type="hidden" name="conferma" value="1">
+      <p class="nota">Controlla gli avvisi qui sopra: se va bene così, salva di nuovo.</p>
+    {% endif %}
+    {% if nuovo %}
+      <button class="bottone primario" name="poi" value="altro">Salva e inserisci un altro</button>
+      <button class="bottone" name="poi" value="elenco">Salva e torna al catalogo</button>
+    {% else %}
+      <button class="bottone primario" name="azione" value="salva">Salva le modifiche</button>
+    {% endif %}
+  </div>
+</form>
+
+{% if not nuovo %}
+<form method="post" class="elimina" onsubmit="return confirm('Eliminare questo libro dal catalogo? Il file precedente resta tra le copie di sicurezza.');">
+  <input type="hidden" name="firma" value="{{ firma }}">
+  <button class="bottone pericolo" name="azione" value="elimina">Elimina dal catalogo…</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if nuovo %}
+<script src="{{ url_for('static', filename='zxing.min.js') }}"></script>
+<script src="{{ url_for('static', filename='inserimento.js') }}"></script>
+{% endif %}
+{% endblock %}

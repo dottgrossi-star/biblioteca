@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titolo %}Biblioteca{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='stile.css') }}">
+</head>
+<body>
+<header class="barra">
+  <a class="marchio" href="{{ url_for('elenco') }}">Biblioteca</a>
+  <nav>
+    <a href="{{ url_for('elenco') }}" class="{{ 'attivo' if request.endpoint == 'elenco' }}">Catalogo</a>
+    <a href="{{ url_for('nuovo') }}" class="{{ 'attivo' if request.endpoint == 'nuovo' }}">+ Nuovo acquisto</a>
+    <a href="{{ url_for('impostazioni') }}" class="{{ 'attivo' if request.endpoint == 'impostazioni' }}">Impostazioni</a>
+  </nav>
+</header>
+<main>
+  {% with messaggi = get_flashed_messages(with_categories=true) %}
+    {% for categoria, m in messaggi %}
+      <div class="avviso {{ 'errore' if categoria == 'errore' else 'ok' }}">{{ m }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block contenuto %}{% endblock %}
+</main>
+{% block script %}{% endblock %}
+</body>
+</html>

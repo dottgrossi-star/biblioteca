@@ -1,0 +1,252 @@
+import io
+import os
+import shutil
+
+import openpyxl
+import pytest
+
+from biblio import catalogo as C
+from biblio import create_app
+from biblio import foto as F
+from biblio import ricerca_isbn as R
+
+QUI = os.path.dirname(__file__)
+PROVA = os.path.join(QUI, "catalogo_prova.xlsx")
+
+
+@pytest.fixture
+def dati(tmp_path):
+    shutil.copy(PROVA, tmp_path / "catalogo.xlsx")
+    return tmp_path
+
+
+@pytest.fixture
+def client(dati, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    app = create_app(str(dati))
+    app.testing = True
+    return app.test_client()
+
+
+@pytest.fixture
+def senza_internet(monkeypatch):
+    def finto(url):
+        raise OSError("rete assente")
+    monkeypatch.setattr(R, "_get_json", finto)
+
+
+# ---------------------------------------------------------------- regole del catalogo
+
+def test_lettura_e_riscrittura_identiche(dati):
+    libri = C.leggi_libri(dati / "catalogo.xlsx")
+    C.scrivi_libri(dati / "catalogo.xlsx", [dict(l) for l in libri])
+    assert C.leggi_libri(dati / "catalogo.xlsx") == libri
+
+
+def test_prossimo_inventario_usa_il_numero_piu_alto_e_l_anno():
+    libri = [{"Inventario": "12-2012"}, {"Inventario": "1997-2022 / 996-2012"}, {"Inventario": "1788A-2019"},
+             {"Inventario": "-2012"}]
+    assert C.prossimo_inventario(libri, 2026) == "1998-2026"
+
+
+def test_ordine_come_nel_foglio():
+    assert C.chiave_ordinamento("L'AMORE NON BASTA") < C.chiave_ordinamento("LA FORTEZZA VUOTA")
+    assert C.chiave_ordinamento("Ammaniti M.-a cura di") < C.chiave_ordinamento("Ammaniti M. e altri")
+    assert C.chiave_ordinamento("Piéron H.") < C.chiave_ordinamento("Pierquin L.")
+
+
+def test_ricalcolo_titoli_uguali():
+    a = dict(C.libro_vuoto(), Autore="Fromm E.", Titolo="AVERE O ESSERE", Data="1976", Inventario="1-2012")
+    b = dict(C.libro_vuoto(), Autore="Fromm E.", Titolo="Avere o essere?", Data="2018", Npag="266", Inventario="2-2022")
+    c = dict(C.libro_vuoto(), Autore="Rossi M.", Titolo="Altro", Inventario="3-2022")
+    C.ricalcola([a, b, c])
+    assert a["N. voci con stesso titolo"] == 2 and c["N. voci con stesso titolo"] == 1
+    assert a["Tipo relazione"] == C.TIPO_STESSA
+    assert b["Altre voci collegate"] == "Fromm E. | 1976 | inv. 1-2012"
+    assert a["Altre voci collegate"] == "Fromm E. | 2018 | 266 pp. | inv. 2-2022"
+    d = dict(C.libro_vuoto(), Autore="Bianchi G.", Titolo="ALTRO", Inventario="4-2026")
+    C.ricalcola([a, b, c, d])
+    assert d["Tipo relazione"] == C.TIPO_OMONIMO
+
+
+def test_aggiunta_mantiene_ordine_e_struttura(dati):
+    cat = C.Catalogo(str(dati / "catalogo.xlsx"), str(dati / "copie"))
+    prima = cat.libri()
+    nuovo = C.pulisci({"Autore": "Fromm E.", "Titolo": "Avere o essere", "Data": "2024",
+                       "Inventario": "2038-2026", "Posizione": "C1"})
+    pos = cat.aggiungi(nuovo)
+    dopo = cat.libri()
+    assert len(dopo) == len(prima) + 1
+    assert dopo[pos]["Inventario"] == "2038-2026"
+    assert [l for i, l in enumerate(dopo) if i != pos][0]["Titolo"] == prima[0]["Titolo"]
+    assert dopo[pos - 1]["Autore"] <= "Fromm E." or C.chiave_libro(dopo[pos - 1]) <= C.chiave_libro(nuovo)
+    # il titolo ora ha 3 voci, e i fogli di servizio sono aggiornati
+    assert dopo[pos]["N. voci con stesso titolo"] == 3
+    wb = openpyxl.load_workbook(dati / "catalogo.xlsx")
+    n = len(dopo)
+    assert wb[C.FOGLIO].tables["CatalogoLibri"].ref == f"A1:P{n + 1}"
+    assert wb[C.FOGLIO].cell(n + 1, 17).value.startswith("=IF(AND(")
+    assert f"$Q$2:$Q${n + 1}" in wb[C.FOGLIO_RICERCA]["A9"].value
+    assert wb[C.FOGLIO_LEGENDA]["B2"].value == n
+    assert any(r[1] == "Avere o essere" or r[0] == "AVERE O ESSERE"
+               for r in wb[C.FOGLIO_MULTI].iter_rows(min_row=2, values_only=True))
+    assert len(os.listdir(dati / "copie")) == 1
+
+
+def test_modifica_rifiutata_se_il_file_e_cambiato(dati):
+    cat = C.Catalogo(str(dati / "catalogo.xlsx"), str(dati / "copie"))
+    with pytest.raises(C.CatalogoCambiato):
+        cat.modifica(0, "firma-sbagliata", C.pulisci({"Titolo": "X", "Inventario": "1-2026"}))
+
+
+def test_file_non_valido(tmp_path):
+    wb = openpyxl.Workbook()
+    wb.active.title = "Foglio1"
+    wb.save(tmp_path / "a.xlsx")
+    with pytest.raises(C.CatalogoNonValido):
+        C.leggi_libri(tmp_path / "a.xlsx")
+
+
+# ---------------------------------------------------------------- ISBN e stile
+
+def test_isbn():
+    assert R.isbn_valido("978-88-04-68989-8") == "9788804689898"
+    assert R.isbn_valido("88-7078-338-3") == "9788870783384"
+    with pytest.raises(R.IsbnNonValido):
+        R.isbn_valido("9788804689899")
+    with pytest.raises(R.IsbnNonValido):
+        R.isbn_valido("8001234567890")
+
+
+def test_autore_nello_stile_del_catalogo():
+    assert R.autore_catalogo(["Donald W. Winnicott"]) == "Winnicott D. W."
+    assert R.autore_catalogo(["Erich Fromm", "Rainer Funk"]) == "Fromm E. Funk R."
+    assert R.autore_catalogo(["Franco De Masi"]) == "De Masi F."
+    assert R.autore_catalogo(["Freud, Sigmund"]) == "Freud S."
+    assert R.autore_catalogo(["A B", "C D", "E F", "G H"]) == "B A. D C. F E. e altri"
+
+
+def test_titolo_ed_editore():
+    assert R.titolo_catalogo("La fortezza vuota", "l'autismo infantile") == "LA FORTEZZA VUOTA: L'autismo infantile"
+    esistenti = ["Raffaello Cortina ed. Milano"] * 3 + ["Mondadori ed. Milano", "Arnoldo Mondadori"]
+    assert R.editore_catalogo("Raffaello Cortina Editore", None, esistenti) == "Raffaello Cortina ed. Milano"
+    assert R.editore_catalogo("Mondadori", None, esistenti) == "Mondadori ed. Milano"
+    assert R.editore_catalogo("Nuovo Editore", "Roma", esistenti) == "Nuovo ed. Roma"
+
+
+def test_cerca_unisce_le_fonti(monkeypatch):
+    def finto(url):
+        if "googleapis" in url:
+            return {"items": [{"volumeInfo": {"title": "Avere o essere?", "authors": ["Erich Fromm"],
+                                               "publisher": "Mondadori", "publishedDate": "2018-03-06",
+                                               "language": "it"}}]}
+        return {"ISBN:9788804689898": {"title": "Avere o essere?", "number_of_pages": 266,
+                                       "publish_places": [{"name": "Milano"}]}}
+    monkeypatch.setattr(R, "_get_json", finto)
+    campi, info = R.cerca("9788804689898", ["Mondadori ed. Milano"])
+    assert campi == {"Autore": "Fromm E.", "Titolo": "AVERE O ESSERE?", "Editore": "Mondadori ed. Milano",
+                     "ISBN": "9788804689898", "Data": "2018", "Npag": "266", "Lingua": "Italiano"}
+    assert info["fonte"] == "Google Books + Open Library"
+
+
+def test_foto_in_campi():
+    d = {"autori": ["Thomas H. Ogden"], "curatela": False, "titolo": "Riscoprire la psicoanalisi",
+         "sottotitolo": "", "editore": "CIS", "citta": "Milano", "anno": "2009", "isbn": "",
+         "pagine": "", "lingua": "Italiano", "serie": "", "titolo_originale": "Rediscovering Psychoanalysis",
+         "dati_originale": "Routledge, London 2009", "traduttore": "Bertolini A."}
+    campi = F.in_campi(d, [])
+    assert campi["Autore"] == "Ogden T. H."
+    assert campi["Titolo"] == "RISCOPRIRE LA PSICOANALISI"
+    assert campi["Editore"] == "CIS ed. Milano"
+    assert campi["Note 1"] == "Op. orig. Rediscovering Psychoanalysis, Routledge, London 2009"
+    assert campi["Note 2"] == "Traduzione a cura di Bertolini A."
+
+
+# ---------------------------------------------------------------- pagine
+
+def test_elenco_e_modulo(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "AVERE O ESSERE" in r.get_data(as_text=True)
+    r = client.get("/nuovo")
+    assert 'value="2038-' in r.get_data(as_text=True)
+
+
+def test_senza_catalogo_si_va_alle_impostazioni(tmp_path):
+    client = create_app(str(tmp_path)).test_client()
+    r = client.get("/")
+    assert r.status_code == 302 and "/impostazioni" in r.location
+
+
+def test_carica_il_catalogo(tmp_path):
+    client = create_app(str(tmp_path)).test_client()
+    with open(PROVA, "rb") as f:
+        r = client.post("/carica", data={"file": (f, "catalogo.xlsx")}, follow_redirects=True)
+    assert "Catalogo caricato: 41 libri" in r.get_data(as_text=True)
+
+
+def test_inserimento_completo(client, dati):
+    r = client.post("/nuovo", data={"Autore": "Ogden T. H.", "Titolo": "RISCOPRIRE LA PSICOANALISI",
+                                    "Inventario": "2038-2026", "Posizione": "D4", "Lingua": "Italiano",
+                                    "poi": "altro"})
+    assert r.status_code == 302 and "Posizione=D4" in r.location
+    libri = C.leggi_libri(dati / "catalogo.xlsx")
+    assert any(l["Inventario"] == "2038-2026" and l["Posizione"] == "D4" for l in libri)
+    # il modulo successivo propone il numero seguente e la stessa posizione
+    testo = client.get(r.location).get_data(as_text=True)
+    assert 'value="2039-' in testo and 'value="D4"' in testo
+
+
+def test_doppione_chiede_conferma(client, dati):
+    n = len(C.leggi_libri(dati / "catalogo.xlsx"))
+    dati_libro = {"Autore": "Fromm E.", "Titolo": "Avere o essere", "Inventario": "2038-2026", "Posizione": "C1"}
+    r = client.post("/nuovo", data=dati_libro)
+    assert r.status_code == 200 and "Già in catalogo" in r.get_data(as_text=True)
+    assert len(C.leggi_libri(dati / "catalogo.xlsx")) == n
+    r = client.post("/nuovo", data=dict(dati_libro, conferma="1"))
+    assert r.status_code == 302
+    assert len(C.leggi_libri(dati / "catalogo.xlsx")) == n + 1
+
+
+def test_inventario_gia_usato_e_un_errore(client):
+    r = client.post("/nuovo", data={"Titolo": "X", "Inventario": "2003-2022", "Posizione": "A1", "conferma": "1"})
+    assert "è già usato" in r.get_data(as_text=True)
+
+
+def test_modifica_ed_eliminazione(client, dati):
+    libri = C.leggi_libri(dati / "catalogo.xlsx")
+    i = next(i for i, l in enumerate(libri) if l["Inventario"] == "2003-2022")
+    l = libri[i]
+    modulo = {k: v or "" for k, v in l.items() if k not in C.CALCOLATI}
+    modulo.update(Posizione="Z9", firma=C.firma_libro(l), azione="salva")
+    assert client.post(f"/libro/{i}", data=modulo).status_code == 302
+    libri = C.leggi_libri(dati / "catalogo.xlsx")
+    assert libri[i]["Posizione"] == "Z9"
+    r = client.post(f"/libro/{i}", data={"azione": "elimina", "firma": C.firma_libro(libri[i])})
+    assert r.status_code == 302
+    assert all(l["Inventario"] != "2003-2022" for l in C.leggi_libri(dati / "catalogo.xlsx"))
+
+
+def test_api_isbn_senza_internet(client, senza_internet):
+    r = client.get("/api/isbn?isbn=9788804689898").get_json()
+    assert not r["ok"] and "non rispondono" in r["errore"]
+    assert r["doppioni"] and r["doppioni"][0]["motivo"] == "stesso ISBN"
+
+
+def test_api_isbn_non_valido(client):
+    assert "cifre" in client.get("/api/isbn?isbn=123").get_json()["errore"]
+
+
+def test_api_foto_senza_chiave(client):
+    r = client.post("/api/foto", data={"foto": (io.BytesIO(b"x"), "a.jpg", "image/jpeg")}).get_json()
+    assert not r["ok"] and "chiave API" in r["errore"]
+
+
+def test_api_foto_con_risposta(client, monkeypatch, senza_internet):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "prova")
+    monkeypatch.setattr(F, "leggi", lambda immagini, chiave: {
+        "autori": ["Erich Fromm"], "curatela": False, "titolo": "Avere o essere?", "sottotitolo": "",
+        "editore": "Mondadori", "citta": "Milano", "anno": "2018", "isbn": "9788804689898", "pagine": "",
+        "lingua": "Italiano", "serie": "", "titolo_originale": "", "dati_originale": "", "traduttore": ""})
+    r = client.post("/api/foto", data={"foto": (io.BytesIO(b"x"), "a.jpg", "image/jpeg")}).get_json()
+    assert r["ok"] and r["campi"]["Autore"] == "Fromm E." and r["campi"]["Editore"] == "Mondadori ed. Milano"
+    assert r["doppioni"]

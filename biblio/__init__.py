@@ -1,0 +1,283 @@
+"""Biblioteca: catalogo dei libri tenuto nel file Excel di sempre, con inserimento dei nuovi acquisti
+da codice a barre, da ISBN o da foto."""
+import json
+import os
+import tempfile
+
+from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
+                   send_file, url_for)
+
+from . import catalogo as C
+from . import foto as F
+from . import ricerca_isbn as R
+
+QUI = os.path.dirname(os.path.abspath(__file__))
+CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
+
+CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
+
+
+def create_app(cartella_dati=None):
+    app = Flask(__name__)
+    dati = cartella_dati or CARTELLA_DATI
+    os.makedirs(dati, exist_ok=True)
+    app.config["DATI"] = dati
+    app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+    app.secret_key = _segreto(dati)
+    cat = C.Catalogo(os.path.join(dati, "catalogo.xlsx"), os.path.join(dati, "copie"))
+    app.extensions["catalogo"] = cat
+
+    def leggi_impostazioni():
+        try:
+            with open(os.path.join(dati, "impostazioni.json"), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def salva_impostazioni(valori):
+        percorso = os.path.join(dati, "impostazioni.json")
+        with open(percorso, "w", encoding="utf-8") as f:
+            json.dump(valori, f, ensure_ascii=False, indent=2)
+        try:
+            os.chmod(percorso, 0o600)
+        except OSError:
+            pass
+
+    def chiave_api():
+        return leggi_impostazioni().get("chiave_anthropic") or os.environ.get("ANTHROPIC_API_KEY")
+
+    @app.context_processor
+    def comuni():
+        return {"foto_attiva": bool(chiave_api())}
+
+    @app.before_request
+    def serve_il_catalogo():
+        libere = {"impostazioni", "carica", "static"}
+        if request.endpoint not in libere and not cat.esiste():
+            return redirect(url_for("impostazioni"))
+
+    # ------------------------------------------------------------ catalogo
+
+    @app.route("/")
+    def elenco():
+        libri = cat.libri()
+        posizioni = sorted({l["Posizione"] for l in libri if l.get("Posizione")})
+        return render_template("elenco.html", libri=list(enumerate(libri)), posizioni=posizioni,
+                               evidenzia=request.args.get("evidenzia", type=int))
+
+    @app.route("/nuovo", methods=["GET", "POST"])
+    def nuovo():
+        libri = cat.libri()
+        if request.method == "POST":
+            libro = C.pulisci(request.form)
+            errori, avvisi = _controlli(libri, libro, None)
+            if not errori and (not avvisi or request.form.get("conferma")):
+                pos = cat.aggiungi(libro)
+                flash(f"Salvato «{libro['Titolo']}»: inventario {libro['Inventario']}, posizione {libro['Posizione'] or '—'}.")
+                if request.form.get("poi") == "altro":
+                    # per inserire un gruppo di acquisti: stessa posizione e lingua
+                    return redirect(url_for("nuovo", Posizione=libro["Posizione"] or "",
+                                            Lingua=libro["Lingua"] or "", ultimo=pos))
+                return redirect(url_for("elenco", evidenzia=pos) + f"#libro-{pos}")
+            return render_template("modulo.html", libro=libro, errori=errori, avvisi=avvisi,
+                                   nuovo=True, **_elenchi(libri))
+        libro = C.libro_vuoto()
+        libro["Inventario"] = C.prossimo_inventario(libri)
+        libro["Posizione"] = request.args.get("Posizione") or None
+        libro["Lingua"] = request.args.get("Lingua") or "Italiano"
+        ultimo = request.args.get("ultimo", type=int)
+        return render_template("modulo.html", libro=libro, errori=[], avvisi=[], nuovo=True,
+                               ultimo=libri[ultimo] if ultimo is not None and 0 <= ultimo < len(libri) else None,
+                               **_elenchi(libri))
+
+    @app.route("/libro/<int:indice>", methods=["GET", "POST"])
+    def libro(indice):
+        libri = cat.libri()
+        if not 0 <= indice < len(libri):
+            abort(404)
+        if request.method == "POST":
+            firma = request.form.get("firma", "")
+            if request.form.get("azione") == "elimina":
+                try:
+                    cat.elimina(indice, firma)
+                except C.CatalogoCambiato as e:
+                    flash(str(e), "errore")
+                    return redirect(url_for("elenco"))
+                flash(f"Eliminato «{libri[indice]['Titolo']}» (inv. {libri[indice]['Inventario']}). "
+                      "Una copia del catalogo precedente è in Impostazioni → copie di sicurezza.")
+                return redirect(url_for("elenco"))
+            nuovo_libro = C.pulisci(request.form)
+            errori, avvisi = _controlli(libri, nuovo_libro, indice)
+            avvisi = [a for a in avvisi if not a.startswith("Già in catalogo")]
+            if not errori and (not avvisi or request.form.get("conferma")):
+                try:
+                    pos = cat.modifica(indice, firma, nuovo_libro)
+                except C.CatalogoCambiato as e:
+                    flash(str(e), "errore")
+                    return redirect(url_for("elenco"))
+                flash(f"Modifiche salvate per «{nuovo_libro['Titolo']}».")
+                return redirect(url_for("elenco", evidenzia=pos) + f"#libro-{pos}")
+            return render_template("modulo.html", libro=nuovo_libro, errori=errori, avvisi=avvisi,
+                                   nuovo=False, indice=indice, firma=firma, originale=libri[indice],
+                                   **_elenchi(libri))
+        l = libri[indice]
+        return render_template("modulo.html", libro=l, errori=[], avvisi=[], nuovo=False, indice=indice,
+                               firma=C.firma_libro(l), originale=l, **_elenchi(libri))
+
+    # ------------------------------------------------------------ inserimento automatico
+
+    @app.route("/api/isbn")
+    def api_isbn():
+        libri = cat.libri()
+        try:
+            campi, info = R.cerca(request.args.get("isbn", ""), [l.get("Editore") for l in libri])
+        except R.IsbnNonValido as e:
+            return jsonify(ok=False, errore=str(e))
+        doppioni = _descrivi_doppioni(libri, {"ISBN": info["isbn"], "Titolo": (campi or {}).get("Titolo")})
+        if not campi:
+            msg = "Nessuna fonte conosce questo ISBN: compila il modulo a mano."
+            if info["errori"] and len(info["errori"]) == len(R.FONTI):
+                msg = ("Le fonti in internet non rispondono in questo momento (manca il collegamento?): "
+                       "riprova più tardi o compila il modulo a mano.")
+            return jsonify(ok=False, errore=msg, isbn=info["isbn"], doppioni=doppioni)
+        return jsonify(ok=True, campi=campi, fonte=info.get("fonte"), copertina=info.get("copertina"),
+                       doppioni=doppioni)
+
+    @app.route("/api/foto", methods=["POST"])
+    def api_foto():
+        libri = cat.libri()
+        immagini = [(f.read(), f.mimetype or "image/jpeg") for f in request.files.getlist("foto") if f.filename]
+        if not immagini:
+            return jsonify(ok=False, errore="Nessuna foto ricevuta.")
+        editori = [l.get("Editore") for l in libri]
+        try:
+            campi = F.in_campi(F.leggi(immagini, chiave_api()), editori)
+        except F.FotoNonDisponibile as e:
+            return jsonify(ok=False, errore=str(e))
+        fonte = "foto"
+        # con l'ISBN letto nella foto si completano i dati mancanti (per esempio le pagine)
+        if campi.get("ISBN"):
+            try:
+                da_isbn, info = R.cerca(campi["ISBN"], editori)
+                if da_isbn:
+                    for k, v in da_isbn.items():
+                        campi.setdefault(k, v)
+                    fonte += " + " + info["fonte"]
+            except R.IsbnNonValido:
+                pass
+        return jsonify(ok=True, campi=campi, fonte=fonte, doppioni=_descrivi_doppioni(libri, campi))
+
+    # ------------------------------------------------------------ file e impostazioni
+
+    @app.route("/impostazioni", methods=["GET", "POST"])
+    def impostazioni():
+        valori = impostazioni_correnti = leggi_impostazioni()
+        if request.method == "POST":
+            if request.form.get("azione") == "chiave":
+                valori = dict(impostazioni_correnti)
+                chiave = request.form.get("chiave", "").strip()
+                if request.form.get("cancella"):
+                    valori.pop("chiave_anthropic", None)
+                    flash("Chiave API cancellata: la lettura dalle foto è spenta.")
+                elif chiave:
+                    valori["chiave_anthropic"] = chiave
+                    flash("Chiave API salvata: ora puoi leggere i dati dalle foto.")
+                salva_impostazioni(valori)
+            return redirect(url_for("impostazioni"))
+        info = None
+        if cat.esiste():
+            libri = cat.libri()
+            info = {"n": len(libri), "prossimo": C.prossimo_inventario(libri)}
+        chiave = valori.get("chiave_anthropic")
+        return render_template("impostazioni.html", info=info, copie=cat.elenco_copie()[:20],
+                               chiave_mascherata=("…" + chiave[-4:]) if chiave else None,
+                               chiave_da_ambiente=not chiave and bool(os.environ.get("ANTHROPIC_API_KEY")),
+                               percorso=cat.percorso)
+
+    @app.route("/carica", methods=["POST"])
+    def carica():
+        f = request.files.get("file")
+        if not f or not f.filename.lower().endswith(".xlsx"):
+            flash("Scegli un file Excel (.xlsx).", "errore")
+            return redirect(url_for("impostazioni"))
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        try:
+            f.save(tmp)
+            cat.sostituisci_file(tmp)
+        except C.CatalogoNonValido as e:
+            flash(f"Questo file non ha la struttura del catalogo. {e}", "errore")
+            return redirect(url_for("impostazioni"))
+        except Exception as e:
+            flash(f"Non riesco a leggere il file: {e}", "errore")
+            return redirect(url_for("impostazioni"))
+        finally:
+            os.remove(tmp)
+        flash(f"Catalogo caricato: {len(cat.libri())} libri.")
+        return redirect(url_for("elenco"))
+
+    @app.route("/scarica")
+    def scarica():
+        return send_file(cat.percorso, as_attachment=True, download_name="catalogo_biblioteca.xlsx")
+
+    @app.route("/copie/<nome>")
+    def scarica_copia(nome):
+        if nome not in cat.elenco_copie():
+            abort(404)
+        return send_file(os.path.join(cat.copie, nome), as_attachment=True, download_name=nome)
+
+    return app
+
+
+# ---------------------------------------------------------------- aiuti
+
+def _segreto(dati):
+    p = os.path.join(dati, ".segreto")
+    if not os.path.exists(p):
+        with open(p, "w") as f:
+            f.write(os.urandom(24).hex())
+    with open(p) as f:
+        return f.read().strip()
+
+
+def _elenchi(libri):
+    return {
+        "campi": CAMPI_MODULO,
+        "tipi_relazione": C.TIPI_RELAZIONE,
+        "suggerimenti": {
+            "Editore": C.valori_frequenti(libri, "Editore"),
+            "Posizione": sorted(C.valori_frequenti(libri, "Posizione")),
+            "Lingua": C.valori_frequenti(libri, "Lingua"),
+            "Serie": C.valori_frequenti(libri, "Serie"),
+            "Dispnbl": C.valori_frequenti(libri, "Dispnbl"),
+        },
+    }
+
+
+def _descrivi_doppioni(libri, libro, escludi=None):
+    return [{"indice": i, "motivo": motivo, "titolo": l.get("Titolo"), "autore": l.get("Autore"),
+             "inventario": l.get("Inventario"), "posizione": l.get("Posizione"), "data": l.get("Data")}
+            for i, l, motivo in C.possibili_doppioni(libri, libro, escludi)]
+
+
+def _controlli(libri, libro, indice):
+    errori, avvisi = [], []
+    if not libro.get("Titolo"):
+        errori.append("Il titolo è obbligatorio.")
+    if not libro.get("Inventario"):
+        errori.append("Il numero di inventario è obbligatorio.")
+    if not libro.get("Posizione"):
+        avvisi.append("Manca la posizione sullo scaffale.")
+    usato = C.inventario_gia_usato(libri, libro.get("Inventario"), indice)
+    if usato:
+        errori.append(f"L'inventario {libro['Inventario']} è già usato da «{usato['Titolo']}».")
+    if libro.get("ISBN"):
+        try:
+            for parte in libro["ISBN"].split("/"):
+                R.isbn_valido(parte)
+        except R.IsbnNonValido as e:
+            avvisi.append(f"ISBN: {e}")
+    for d in _descrivi_doppioni(libri, libro, indice):
+        avvisi.append(f"Già in catalogo ({d['motivo']}): «{d['titolo']}» di {d['autore'] or '—'}, "
+                      f"{d['data'] or 's.d.'}, inv. {d['inventario']}, posizione {d['posizione']}.")
+    return errori, avvisi

@@ -1,0 +1,9 @@
+# Il catalogo, le copie di sicurezza e la chiave API restano sul computer
+dati/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/

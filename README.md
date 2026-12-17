@@ -1,0 +1,75 @@
+# Biblioteca
+
+Programma per il catalogo dei libri. **Il catalogo resta il file Excel di sempre**
+(«Catalogo completo», «RICERCA LIBRI», «Titoli con più voci», «Legenda», «VERIFICA»): il
+programma lo legge e lo aggiorna mantenendo colonne, ordine e formule. Si usa dal browser, come la
+Cartella Clinica.
+
+## Avvio
+
+- **Mac**: doppio clic su `Avvia Biblioteca.command` (la prima volta installa i componenti: serve
+  internet e Python 3, da python.org).
+- **Windows**: doppio clic su `avvia_windows.bat`.
+- Si apre il browser su `http://127.0.0.1:8100/`. La finestra del Terminale mostra anche
+  l'indirizzo da usare con iPad o telefono collegati allo stesso Wi-Fi.
+
+Al primo avvio il programma chiede il file Excel del catalogo: lo copia in `dati/catalogo.xlsx`
+e da lì in avanti lavora su quella copia (scaricabile da *Impostazioni → Scarica il catalogo Excel*).
+
+## Cosa fa
+
+- **Catalogo**: ricerca immediata per autore, titolo, editore, ISBN, inventario, note; filtro per
+  posizione; clic su un libro per correggerlo o eliminarlo.
+- **Nuovo acquisto**, nello stesso formato delle voci esistenti:
+  - **numero di inventario proposto da solo**: il progressivo successivo più l'anno
+    (dopo `2037-2024` viene `2038-2026`);
+  - ordinamento per autore e titolo come nel foglio: il nuovo libro viene inserito al suo posto,
+    le righe esistenti non si spostano;
+  - colonne *N. voci con stesso titolo*, *Tipo relazione*, *Altre voci collegate* e il foglio
+    *Titoli con più voci* aggiornati da soli; i conteggi della *Legenda* pure;
+  - **avviso se il libro sembra già in catalogo** (stesso ISBN o stesso titolo) e blocco se il
+    numero di inventario è già usato;
+  - «Salva e inserisci un altro» tiene la stessa posizione e lingua, per inserire di seguito
+    i libri di uno stesso scaffale.
+- **Copia di sicurezza** del file prima di ogni modifica (le ultime 60, in *Impostazioni*).
+
+## Inserimento automatico
+
+| Come | Cosa serve | Note |
+|---|---|---|
+| **Lettore di codici a barre** USB o Bluetooth | un lettore qualsiasi (20–40 €) | si passa il codice sul libro: i dati compaiono nel modulo. Il più rapido per molti libri |
+| **Scrivere l'ISBN** e premere Invio | – | |
+| **Inquadrare il codice** con la fotocamera | webcam del computer | dal vivo funziona sul computer dove gira il programma |
+| **Foto del codice a barre** | iPad o telefono | si scatta la foto del retro del libro; il codice viene letto nel browser |
+| **Foto del libro** (frontespizio, colophon) | chiave API di Anthropic | per libri senza codice a barre o non trovati; vedi sotto |
+
+Con l'ISBN i dati vengono cercati in internet (Google Books, poi Open Library) e scritti nello
+stile del catalogo: autore «Winnicott D. W.», titolo in maiuscolo con il sottotitolo dopo i due
+punti, editore nella forma già usata nel catalogo («Raffaello Cortina ed. Milano»), anno, pagine,
+lingua. **Posizione** e **inventario** restano da decidere a chi inserisce; i campi compilati in
+automatico sono evidenziati in verde da controllare prima di salvare.
+
+I libri vecchi senza ISBN e alcune piccole edizioni non si trovano: in quel caso si compila a mano
+oppure si usa la foto del libro.
+
+### Foto del libro (facoltativa)
+
+I dati (autori o curatori, titolo, editore, città, anno, ISBN, collana, titolo originale e
+traduttore, messi in *Note 1* e *Note 2* come nelle voci esistenti) vengono letti da Claude,
+il servizio di intelligenza artificiale di Anthropic. Serve una chiave API (console.anthropic.com
+→ API Keys) da incollare in *Impostazioni*; il costo è di pochi centesimi per libro. Le foto vengono
+inviate ad Anthropic solo quando le si sceglie con «Foto del libro»; tutto il resto funziona senza.
+
+## Note
+
+- Si può aprire `dati/catalogo.xlsx` con Excel o Numbers, ma **non modificarlo mentre si
+  inseriscono libri dal programma**: le modifiche dell'uno cancellerebbero quelle dell'altro. Se il
+  file viene corretto a mano, ricaricarlo da *Impostazioni*.
+- La cartella `dati/` non va nel repository.
+
+## Prove automatiche
+
+```
+pip install -r requirements.txt pytest
+python -m pytest tests
+```
