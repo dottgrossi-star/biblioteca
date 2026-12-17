@@ -13,7 +13,42 @@
 </section>
 
 <section class="riquadro">
-  <h2>Il file del catalogo</h2>
+  <h2>Biblioteche</h2>
+  <p>Nello stesso programma si possono tenere fino a {{ massimo_biblioteche }} biblioteche, ognuna con il suo
+     catalogo Excel, le sue copie di sicurezza e la sua numerazione d'inventario. Si passa dall'una all'altra
+     dal menu in alto a sinistra.</p>
+  <table class="elenco-biblioteche">
+    {% for b in biblioteche %}
+    <tr>
+      <td>
+        <form method="post" action="{{ url_for('rinomina_biblioteca', ident=b.id) }}" class="in-linea">
+          <input name="nome" value="{{ b.nome }}" maxlength="60" aria-label="Nome della biblioteca">
+          <button class="bottone piccolo">Rinomina</button>
+        </form>
+      </td>
+      <td class="nowrap">
+        {% if biblioteca_corrente and b.id == biblioteca_corrente.id %}<strong>in uso</strong>
+        {% else %}<a class="bottone piccolo" href="{{ url_for('scegli_biblioteca', ident=b.id, torna=url_for('impostazioni')) }}">Apri</a>{% endif %}
+        {% if b.id != '1' %}
+        <form method="post" action="{{ url_for('archivia_biblioteca', ident=b.id) }}" style="display:inline"
+              onsubmit="return confirm('Togliere questa biblioteca dall\'elenco? Il suo catalogo non viene cancellato: resta nella cartella dati/biblioteche_archiviate del programma.')">
+          <button class="bottone piccolo pericolo">Togli</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if biblioteche|length < massimo_biblioteche %}
+  <form method="post" action="{{ url_for('aggiungi_biblioteca') }}" class="in-linea" style="margin-top:12px">
+    <input name="nome" placeholder="Nome della nuova biblioteca (es. Biblioteca di casa)" maxlength="60" required>
+    <button class="bottone">Aggiungi una biblioteca</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="riquadro">
+  <h2>Il file del catalogo{% if biblioteche|length > 1 %} di «{{ biblioteca_corrente.nome }}»{% endif %}</h2>
   {% if info %}
     <p>Il catalogo è il file Excel <code>{{ percorso }}</code>: <strong>{{ info.n }} libri</strong>.
        Prossimo numero di inventario: <strong>{{ info.prossimo }}</strong>.</p>

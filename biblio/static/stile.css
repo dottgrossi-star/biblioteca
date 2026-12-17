@@ -91,3 +91,30 @@ ul.novita { padding-left: 20px; }
 ul.novita li { margin: 6px 0; }
 ul.novita details { margin: 2px 0 0; color: var(--tenue); font-size: 14px; }
 .tenue { color: var(--tenue); }
+/* catalogo: ordinamento e filtri per colonna */
+.catalogo thead { position: sticky; top: 53px; z-index: 2; background: #fff; }
+.catalogo th { position: static; }
+th.ordinabile { cursor: pointer; user-select: none; white-space: nowrap; }
+th.ordinabile:hover { color: var(--accento); }
+th.ordinata { color: var(--accento); }
+.freccia { font-size: 11px; margin-left: 4px; }
+.filtri-colonne th { padding: 4px 6px 6px; border-bottom: 2px solid var(--linea); }
+.filtri-colonne input, .filtri-colonne select { width: 100%; min-width: 60px; padding: 4px 6px; font-size: 13px; }
+.filtri-colonne .attivo { border-color: var(--accento); background: var(--accento-chiaro); }
+.barra-vista { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.azioni-vista { display: flex; gap: 8px; }
+.bottone.piccolo { padding: 5px 10px; font-size: 14px; }
+details.colonne { position: relative; }
+details.colonne summary { list-style: none; }
+details.colonne summary::-webkit-details-marker { display: none; }
+.menu-colonne { position: absolute; right: 0; top: 42px; z-index: 6; background: #fff; border: 1px solid var(--linea);
+  border-radius: 8px; padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.08); width: 250px; }
+.menu-colonne label { display: block; padding: 3px 0; white-space: nowrap; }
+.menu-colonne input { width: auto; margin-right: 6px; }
+.menu-colonne .bottone { margin-top: 8px; }
+/* più biblioteche */
+.scelta-biblioteca select { font: 600 17px Georgia, serif; color: var(--inchiostro); border: 1px solid var(--linea);
+  background: #fff; padding: 5px 8px; width: auto; max-width: 260px; }
+table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
+.elenco-biblioteche td { padding: 6px 4px; border-bottom: 1px solid #f0ebe3; vertical-align: middle; }
+.elenco-biblioteche .in-linea { margin: 0; }

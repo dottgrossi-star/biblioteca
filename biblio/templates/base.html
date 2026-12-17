@@ -8,7 +8,17 @@
 </head>
 <body>
 <header class="barra">
-  <a class="marchio" href="{{ url_for('elenco') }}">Biblioteca</a>
+  {% if biblioteche|length > 1 %}
+  <form class="scelta-biblioteca" action="" onsubmit="return false">
+    <select aria-label="Biblioteca" onchange="location.href = this.value">
+      {% for b in biblioteche %}
+      <option value="{{ url_for('scegli_biblioteca', ident=b.id, torna=request.path) }}"{% if biblioteca_corrente and b.id == biblioteca_corrente.id %} selected{% endif %}>{{ b.nome }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% else %}
+  <a class="marchio" href="{{ url_for('elenco') }}">{{ biblioteca_corrente.nome if biblioteca_corrente else 'Biblioteca' }}</a>
+  {% endif %}
   <nav>
     <a href="{{ url_for('elenco') }}" class="{{ 'attivo' if request.endpoint == 'elenco' }}">Catalogo</a>
     <a href="{{ url_for('nuovo') }}" class="{{ 'attivo' if request.endpoint == 'nuovo' }}">+ Nuovo acquisto</a>

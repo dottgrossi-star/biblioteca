@@ -574,3 +574,104 @@ def test_catalogo_vuoto(tmp_path, monkeypatch):
     # non si crea un secondo catalogo sopra a quello esistente
     client.post("/nuovo-catalogo", data={"nome": "x"})
     assert len(C.leggi_libri(str(tmp_path / "catalogo.xlsx"))) == 2
+
+
+def test_vista_in_excel(client):
+    import json as _json
+    pagina = client.get("/").get_data(as_text=True)
+    assert 'id="dati-catalogo"' in pagina and "AVERE O ESSERE" in pagina
+    r = client.post("/vista.xlsx", data={"colonne": _json.dumps(["Inventario", "Titolo", "Inesistente"]),
+                                         "righe": _json.dumps([3, 0, 999]), "descrizione": "Ordinato per prova"})
+    ws = openpyxl.load_workbook(io.BytesIO(r.data)).active
+    righe = list(ws.iter_rows(values_only=True))
+    assert righe[1][0] == "Ordinato per prova"
+    assert righe[2] == ("Inventario", "Titolo")
+    libri = C.leggi_libri(PROVA)
+    assert righe[3] == (libri[3]["Inventario"], libri[3]["Titolo"])
+    assert righe[4] == (libri[0]["Inventario"], libri[0]["Titolo"])
+    assert len(righe) == 5
+
+
+# ---------------------------------------------------------------- più biblioteche
+
+def test_piu_biblioteche(client, dati):
+    # all'inizio una sola biblioteca: nessuna scelta nel menu
+    assert "scelta-biblioteca" not in client.get("/").get_data(as_text=True)
+    r = client.post("/biblioteche/aggiungi", data={"nome": "Biblioteca di casa"})
+    assert r.headers["Location"].endswith("/impostazioni")
+    pagina = client.get("/impostazioni").get_data(as_text=True)
+    assert "Inizia con un catalogo vuoto" in pagina and "Biblioteca di casa" in pagina
+    assert client.get("/").status_code == 302                         # senza catalogo si va alle impostazioni
+    client.post("/nuovo-catalogo", data={"nome": "di casa"})
+    anno = __import__("datetime").date.today().year
+    assert f'value="1-{anno}"' in client.get("/nuovo").get_data(as_text=True)   # numerazione propria
+    client.post("/nuovo", data={"Titolo": "Libro di casa", "Inventario": f"1-{anno}", "conferma": "1"})
+    assert (dati / "biblioteche" / "2" / "catalogo.xlsx").exists()
+    assert [l["Titolo"] for l in C.leggi_libri(str(dati / "biblioteche" / "2" / "catalogo.xlsx"))] == ["Libro di casa"]
+
+    # la prima biblioteca non è cambiata
+    prima = C.leggi_libri(str(dati / "catalogo.xlsx"))
+    assert len(prima) == 41 and all(l["Titolo"] != "Libro di casa" for l in prima)
+    pagina = client.get("/").get_data(as_text=True)
+    assert "scelta-biblioteca" in pagina and "Libro di casa" in pagina and "AVERE O ESSERE" not in pagina
+    client.get("/biblioteca/1")
+    pagina = client.get("/").get_data(as_text=True)
+    assert "AVERE O ESSERE" in pagina and "Libro di casa" not in pagina
+
+    # nomi doppi e limite di tre
+    client.post("/biblioteche/aggiungi", data={"nome": "biblioteca di casa"})
+    assert len(client.application.extensions["biblioteche"].elenco()) == 2
+    client.post("/biblioteche/aggiungi", data={"nome": "Terza"})
+    client.post("/biblioteche/aggiungi", data={"nome": "Quarta"})
+    assert [b["nome"] for b in client.application.extensions["biblioteche"].elenco()] == [
+        "Biblioteca", "Biblioteca di casa", "Terza"]
+
+    client.post("/biblioteche/1/rinomina", data={"nome": "Studio"})
+    assert client.application.extensions["biblioteche"].trova("1")["nome"] == "Studio"
+
+    # togliere una biblioteca non cancella i suoi file
+    client.get("/biblioteca/2")
+    client.post("/biblioteche/2/archivia")
+    assert [b["id"] for b in client.application.extensions["biblioteche"].elenco()] == ["1", "3"]
+    archiviate = list((dati / "biblioteche_archiviate").iterdir())
+    assert len(archiviate) == 1 and (archiviate[0] / "catalogo.xlsx").exists()
+    assert "AVERE O ESSERE" in client.get("/").get_data(as_text=True)          # si torna alla prima
+    client.post("/biblioteche/1/archivia")
+    assert client.application.extensions["biblioteche"].trova("1")
+
+
+def test_sincronizzazione_con_piu_biblioteche(client, dati):
+    client.post("/biblioteche/aggiungi", data={"nome": "Casa"})
+    client.post("/biblioteche/aggiungi", data={"nome": "Terza"})          # senza catalogo
+    client.post("/nuovo-catalogo", data={})                                 # (la Terza è quella in uso)
+    client.get("/biblioteca/2")
+    client.post("/nuovo-catalogo", data={})
+    # la Terza ora ha un catalogo: la tolgo e ne creo un'altra senza catalogo
+    client.post("/biblioteche/3/archivia")
+    client.post("/biblioteche/aggiungi", data={"nome": "Vuota"})
+    anno = __import__("datetime").date.today().year
+    r = client.post("/app/sincronizza", json={"versione": 5, "biblioteche": {
+        "1": [{"uuid": "a1", "Titolo": "Nello studio", "Inventario": "2038-2026", "proposto": True}],
+        "2": [{"uuid": "b1", "Titolo": "A casa", "Inventario": f"1-{anno}", "proposto": True}],
+        "3": [{"uuid": "c1", "Titolo": "Senza catalogo"}],
+        "9": [{"uuid": "z1", "Titolo": "Biblioteca sparita"}]}}).get_json()
+    per_id = {b["id"]: b for b in r["biblioteche"]}
+    assert per_id["1"]["nome"] == "Biblioteca" and per_id["2"]["nome"] == "Casa" and per_id["3"]["nome"] == "Vuota"
+    assert per_id["1"]["esiti"][0]["stato"] == "registrato"
+    assert per_id["2"]["esiti"][0]["stato"] == "registrato"
+    assert per_id["3"]["esiti"][0]["stato"] == "rifiutato" and per_id["3"]["copia"] is None
+    assert per_id["9"]["esiti"][0]["stato"] == "rifiutato" and per_id["9"]["nome"] is None
+    assert any(riga[1] == "Nello studio" for riga in per_id["1"]["copia"]["libri"])
+    assert [riga[1] for riga in per_id["2"]["copia"]["libri"]] == ["A casa"]
+    assert per_id["2"]["copia"]["prossimo_inventario"] == f"2-{anno}"
+    assert "Nello studio" in [l["Titolo"] for l in C.leggi_libri(str(dati / "catalogo.xlsx"))]
+    assert [l["Titolo"] for l in C.leggi_libri(str(dati / "biblioteche" / "2" / "catalogo.xlsx"))] == ["A casa"]
+
+    # l'app della versione precedente manda solo «libri»: vanno nella prima biblioteca
+    r = client.post("/app/sincronizza", json={"libri": [{"uuid": "v4", "Titolo": "Dalla vecchia app"}]}).get_json()
+    assert r["esiti"][0]["stato"] == "registrato" and r["copia"]["libri"]
+    assert "Dalla vecchia app" in [l["Titolo"] for l in C.leggi_libri(str(dati / "catalogo.xlsx"))]
+
+    # l'ISBN cercato dall'app usa la biblioteca indicata (doppioni nella biblioteca giusta)
+    client.get("/biblioteca/1")
+    assert client.get("/api/isbn?isbn=123&biblioteca=2").get_json()["ok"] is False

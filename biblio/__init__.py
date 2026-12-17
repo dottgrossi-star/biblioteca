@@ -10,9 +10,10 @@ import time
 from pathlib import Path
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
-                   send_file, url_for)
+                   send_file, session, url_for)
 
 from . import aggiornamento as A
+from . import biblioteche as B
 from . import catalogo as C
 from . import controlli as K
 from . import foto as F
@@ -24,7 +25,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
 CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
-VERSIONE_APP = "4"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+VERSIONE_APP = "5"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
 FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
@@ -35,8 +36,21 @@ def create_app(cartella_dati=None):
     app.config["DATI"] = dati
     app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
     app.secret_key = _segreto(dati)
-    cat = C.Catalogo(os.path.join(dati, "catalogo.xlsx"), os.path.join(dati, "copie"))
-    app.extensions["catalogo"] = cat
+    bibl = B.Biblioteche(dati)
+    app.extensions["biblioteche"] = bibl
+
+    def corrente_id():
+        """La biblioteca su cui si lavora in questo browser (la prima, se non se n'è scelta un'altra)."""
+        # l'app per iPad e telefoni dice ogni volta su quale biblioteca lavora; il browser del Mac la ricorda
+        ident = str(request.values.get("biblioteca") or session.get("biblioteca", "1"))
+        return ident if bibl.trova(ident) else "1"
+
+    class CatalogoCorrente:
+        """Il catalogo della biblioteca scelta: le pagine lo usano come se ce ne fosse uno solo."""
+        def __getattr__(self, nome):
+            return getattr(bibl.catalogo(corrente_id()), nome)
+
+    cat = CatalogoCorrente()
 
     def leggi_impostazioni():
         try:
@@ -60,12 +74,16 @@ def create_app(cartella_dati=None):
     @app.context_processor
     def comuni():
         return {"foto_attiva": bool(chiave_api()), "rete": app.config.get("RETE"),
-                "aggiornamento_disponibile": app.config.get("AGGIORNAMENTO_DISPONIBILE")}
+                "aggiornamento_disponibile": app.config.get("AGGIORNAMENTO_DISPONIBILE"),
+                "biblioteche": bibl.elenco(), "biblioteca_corrente": bibl.trova(corrente_id()),
+                "massimo_biblioteche": B.MASSIMO}
 
     @app.before_request
     def serve_il_catalogo():
         libere = {"impostazioni", "carica", "nuovo_catalogo", "static", "app_pagina", "app_manifest", "app_sw",
-                  "dispositivi", "certificato", "aggiornamenti", "aggiornamenti_avvia", "aggiornamenti_stato"}
+                  "dispositivi", "certificato", "aggiornamenti", "aggiornamenti_avvia", "aggiornamenti_stato",
+                  "scegli_biblioteca", "aggiungi_biblioteca", "rinomina_biblioteca", "archivia_biblioteca",
+                  "app_sincronizza"}
         if request.endpoint not in libere and not cat.esiste():
             return redirect(url_for("impostazioni"))
 
@@ -74,9 +92,25 @@ def create_app(cartella_dati=None):
     @app.route("/")
     def elenco():
         libri = cat.libri()
-        posizioni = sorted({l["Posizione"] for l in libri if l.get("Posizione")})
-        return render_template("elenco.html", libri=list(enumerate(libri)), posizioni=posizioni,
+        return render_template("elenco.html", n=len(libri), colonne=C.COLONNE,
+                               righe=[[i] + [l.get(c) for c in C.COLONNE] for i, l in enumerate(libri)],
                                evidenzia=request.args.get("evidenzia", type=int))
+
+    @app.route("/vista.xlsx", methods=["POST"])
+    def vista_excel():
+        """La vista del catalogo così com'è sullo schermo (colonne, ordine, filtri) in un file Excel."""
+        libri = cat.libri()
+        try:
+            colonne = [c for c in json.loads(request.form.get("colonne") or "[]") if c in C.COLONNE]
+            righe = [i for i in json.loads(request.form.get("righe") or "[]")
+                     if isinstance(i, int) and 0 <= i < len(libri)]
+        except ValueError:
+            abort(400)
+        contenuto = io.BytesIO()
+        K.esporta_vista(libri, colonne or C.COLONNE, righe, request.form.get("descrizione", "")[:500], contenuto)
+        contenuto.seek(0)
+        return send_file(contenuto, as_attachment=True, download_name="vista_catalogo.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     @app.route("/nuovo", methods=["GET", "POST"])
     def nuovo():
@@ -231,11 +265,35 @@ def create_app(cartella_dati=None):
 
     @app.route("/app/sincronizza", methods=["POST"])
     def app_sincronizza():
-        if not cat.esiste():
-            return jsonify(errore="Sul Mac non c'è ancora il catalogo: caricalo da Impostazioni."), 409
+        """Registra i libri inseriti nell'app (per ciascuna biblioteca) e restituisce le copie aggiornate."""
         richiesta = request.get_json(silent=True) or {}
-        esiti = S.registra(cat, dati, richiesta.get("libri"))
-        return jsonify(esiti=esiti, copia=S.copia_per_app(cat))
+        per_biblioteca = richiesta.get("biblioteche")
+        if not isinstance(per_biblioteca, dict):            # app della versione precedente: solo la prima
+            per_biblioteca = {"1": richiesta.get("libri") or []}
+        elenco = bibl.elenco()
+        if not any(bibl.catalogo(b["id"]).esiste() for b in elenco):
+            return jsonify(errore="Sul Mac non c'è ancora il catalogo: crealo o caricalo da Impostazioni."), 409
+        risposta = []
+        for b in elenco:
+            c = bibl.catalogo(b["id"])
+            voci = per_biblioteca.get(b["id"]) or []
+            if c.esiste():
+                esiti = S.registra(c, bibl.cartella(b["id"]), voci)
+            else:
+                esiti = [{"uuid": str(v.get("uuid")), "stato": "rifiutato",
+                          "motivo": "questa biblioteca sul Mac non ha ancora un catalogo"}
+                         for v in voci if isinstance(v, dict) and v.get("uuid")]
+            risposta.append({"id": b["id"], "nome": b["nome"], "esiti": esiti,
+                             "copia": S.copia_per_app(c) if c.esiste() else None})
+        esistenti = {b["id"] for b in elenco}
+        for ident, voci in per_biblioteca.items():          # biblioteca tolta dal Mac nel frattempo
+            if ident not in esistenti:
+                risposta.append({"id": ident, "nome": None, "copia": None, "esiti": [
+                    {"uuid": str(v.get("uuid")), "stato": "rifiutato",
+                     "motivo": "questa biblioteca è stata tolta dal Mac: sposta il libro in un'altra biblioteca"}
+                    for v in voci or [] if isinstance(v, dict) and v.get("uuid")]})
+        prima = risposta[0]
+        return jsonify(biblioteche=risposta, esiti=prima["esiti"], copia=prima["copia"])
 
     @app.route("/dispositivi")
     def dispositivi():
@@ -309,9 +367,57 @@ def create_app(cartella_dati=None):
               f"{C.prossimo_inventario([])}; puoi sempre scriverne un altro a mano.")
         return redirect(url_for("nuovo"))
 
+    # ------------------------------------------------------------ più biblioteche
+
+    @app.route("/biblioteca/<ident>")
+    def scegli_biblioteca(ident):
+        voce = bibl.trova(ident)
+        if not voce:
+            abort(404)
+        session["biblioteca"] = voce["id"]
+        torna = request.args.get("torna") or ""
+        if not torna.startswith("/") or torna.startswith("//") or torna.startswith("/libro/"):
+            torna = url_for("elenco")                         # i numeri dei libri cambiano da un catalogo all'altro
+        return redirect(torna)
+
+    @app.route("/biblioteche/aggiungi", methods=["POST"])
+    def aggiungi_biblioteca():
+        try:
+            ident = bibl.aggiungi(request.form.get("nome"))
+        except B.ErroreBiblioteche as e:
+            flash(str(e), "errore")
+            return redirect(url_for("impostazioni"))
+        session["biblioteca"] = ident
+        flash(f"Biblioteca «{bibl.trova(ident)['nome']}» aggiunta: scegli qui sotto come iniziare il suo catalogo.")
+        return redirect(url_for("impostazioni"))
+
+    @app.route("/biblioteche/<ident>/rinomina", methods=["POST"])
+    def rinomina_biblioteca(ident):
+        try:
+            bibl.rinomina(ident, request.form.get("nome"))
+            flash("Nome cambiato.")
+        except B.ErroreBiblioteche as e:
+            flash(str(e), "errore")
+        return redirect(url_for("impostazioni"))
+
+    @app.route("/biblioteche/<ident>/archivia", methods=["POST"])
+    def archivia_biblioteca(ident):
+        try:
+            nome = bibl.archivia(ident)
+        except B.ErroreBiblioteche as e:
+            flash(str(e), "errore")
+            return redirect(url_for("impostazioni"))
+        if session.get("biblioteca") == ident:
+            session["biblioteca"] = "1"
+        flash(f"Biblioteca «{nome}» tolta dall'elenco. I suoi file non sono stati cancellati: sono nella cartella "
+              "dati/biblioteche_archiviate del programma.")
+        return redirect(url_for("impostazioni"))
+
     @app.route("/scarica")
     def scarica():
-        return send_file(cat.percorso, as_attachment=True, download_name="catalogo_biblioteca.xlsx")
+        nome = bibl.trova(corrente_id())["nome"]
+        pulito = "_".join("".join(ch if ch.isalnum() else " " for ch in nome).split()) or "biblioteca"
+        return send_file(cat.percorso, as_attachment=True, download_name=f"catalogo_{pulito}.xlsx")
 
     @app.route("/copie/<nome>")
     def scarica_copia(nome):
@@ -347,9 +453,10 @@ def create_app(cartella_dati=None):
     def esegui(sha, data):
         """Aggiornamento completo, in sottofondo; alla fine il programma si riavvia."""
         try:
-            if cat.esiste():
-                imposta(fase="copia", messaggio="Copia di sicurezza del catalogo…")
-                cat._copia_di_sicurezza("prima-aggiornamento")
+            imposta(fase="copia", messaggio="Copia di sicurezza dei cataloghi…")
+            for b in bibl.elenco():
+                if bibl.catalogo(b["id"]).esiste():
+                    bibl.catalogo(b["id"])._copia_di_sicurezza("prima-aggiornamento")
             installa = app.config.get("INSTALLA_COMPONENTI") or A.installa_componenti
             if A.con_git(programma()):
                 imposta(fase="scaricamento", messaggio="Scaricamento e installazione della nuova versione…")

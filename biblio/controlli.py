@@ -209,3 +209,39 @@ def esporta_excel(libri, percorso):
             c.alignment = Alignment(wrap_text=True, vertical="top")
     wb.save(percorso)
     return trovate
+
+
+NOMI_COLONNE = {"Data": "Anno", "Npag": "Pagine", "Dispnbl": "Disponibilità"}
+LARGHEZZE = {"Autore": 26, "Titolo": 50, "Editore": 28, "ISBN": 16, "Data": 8, "Posizione": 10, "Lingua": 10,
+             "Serie": 20, "Inventario": 14, "Npag": 8, "Note 1": 40, "Note 2": 40, "Dispnbl": 12,
+             "Tipo relazione": 30, "Altre voci collegate": 60, "N. voci con stesso titolo": 10}
+
+
+def esporta_vista(libri, colonne, indici, descrizione, destinazione):
+    """I libri scelti, nell'ordine e con le colonne della vista, in un file Excel semplice."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Vista del catalogo"
+    ws.append([f"Catalogo – {dt.date.today().strftime('%d/%m/%Y')} – {len(indici)} libri"])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([descrizione])
+    ws["A2"].font = Font(italic=True, color="6D655C")
+    ws.append([NOMI_COLONNE.get(c, c) for c in colonne])
+    for c in ws[3]:
+        c.font = Font(bold=True)
+        c.fill = PatternFill("solid", fgColor="F3E6E1")
+    for i in indici:
+        ws.append([libri[i].get(c) for c in colonne])
+    for k, c in enumerate(colonne, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(k)].width = LARGHEZZE.get(c, 14)
+    for riga in ws.iter_rows(min_row=4):
+        for c in riga:
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.freeze_panes = "A4"
+    ws.auto_filter.ref = f"A3:{openpyxl.utils.get_column_letter(len(colonne))}{ws.max_row}"
+    ws.print_title_rows = "3:3"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    wb.save(destinazione)

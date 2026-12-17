@@ -1,7 +1,8 @@
 // App della biblioteca per iPad e telefoni: funziona anche senza il Mac e si sincronizza quando lo ritrova.
 //
-// Sul dispositivo restano (IndexedDB): la copia del catalogo scaricata dal Mac, i libri inseriti qui e
-// non ancora registrati («da inviare») e l'esito degli ultimi invii.
+// Sul dispositivo restano (IndexedDB): l'elenco delle biblioteche e la copia del catalogo di ciascuna
+// scaricata dal Mac, i libri inseriti qui e non ancora registrati («da inviare», ognuno con la sua
+// biblioteca) e l'esito degli ultimi invii.
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -32,13 +33,17 @@
     });
   }
 
-  const stato = {copia: null, catalogo: [], coda: [], registrati: [], mac: null, sincronizzando: false};
+  const stato = {biblioteche: [{id: '1', nome: 'Biblioteca'}], scelta: '1', copie: {}, copia: null, catalogo: [],
+    coda: [], registrati: [], mac: null, sincronizzando: false};
+  const nomeBiblioteca = id => (stato.biblioteche.find(b => b.id === id) || {}).nome;
+  const piuBiblioteche = () => stato.biblioteche.length > 1;
 
   function daCopia(copia) {
     if (!copia) return [];
     return copia.libri.map(riga => Object.fromEntries(copia.colonne.map((c, i) => [c, riga[i]])));
   }
-  const inCoda = () => stato.coda.map(v => v.campi);
+  const codaScelta = () => stato.coda.filter(v => v.biblioteca === stato.scelta);
+  const inCoda = () => codaScelta().map(v => v.campi);
   const tuttiILibri = () => stato.catalogo.concat(inCoda());
 
   async function salvaStato() {
@@ -65,7 +70,9 @@
 
   function mostraStato() {
     const parti = [];
-    if (stato.copia) parti.push(`${stato.catalogo.length} libri, copia del ${data(stato.copia.aggiornata)}`);
+    const n = stato.catalogo.length;
+    if (stato.copia) parti.push(`${n} ${n === 1 ? 'libro' : 'libri'}, copia del ${data(stato.copia.aggiornata)}`);
+    else if (stato.mac && piuBiblioteche()) parti.push('Questa biblioteca sul Mac non ha ancora un catalogo');
     else parti.push('Nessuna copia del catalogo');
     if (stato.sincronizzando) parti.push('sincronizzo…');
     else if (stato.mac === true) parti.push('Mac collegato');
@@ -89,14 +96,20 @@
     try {
       const r = await chiedi('/app/sincronizza', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({libri: stato.coda.map(v => Object.assign({uuid: v.uuid, proposto: !!v.proposto}, v.campi))}),
+        body: JSON.stringify({versione: 5, biblioteche: stato.coda.reduce((per, v) => {
+          (per[v.biblioteca] = per[v.biblioteca] || []).push(Object.assign({uuid: v.uuid, proposto: !!v.proposto}, v.campi));
+          return per;
+        }, {})}),
       }, 20);
       const j = await r.json();
       if (!r.ok || j.errore) throw new Error(j.errore || 'risposta non valida');
       stato.mac = true;
       const registrati = new Set();
       const cambiati = [];
-      for (const e of j.esiti || []) {
+      const risposte = j.biblioteche || [{id: '1', nome: null, esiti: j.esiti, copia: j.copia}];
+      const esiti = [];
+      for (const b of risposte) for (const e of b.esiti || []) esiti.push(Object.assign(e, {biblioteca: b.id}));
+      for (const e of esiti) {
         if (e.stato === 'registrato') {
           registrati.add(e.uuid);
           stato.registrati.unshift(e);
@@ -107,9 +120,16 @@
         }
       }
       stato.coda = stato.coda.filter(v => !registrati.has(v.uuid));
-      stato.copia = j.copia;
-      stato.catalogo = daCopia(j.copia);
-      await scrivi('copia', j.copia);
+      const elenco = risposte.filter(b => b.nome).map(b => ({id: b.id, nome: b.nome}));
+      if (elenco.length) stato.biblioteche = elenco;
+      for (const b of risposte) {
+        if (!b.nome) continue;
+        stato.copie[b.id] = b.copia;
+        await scrivi('copia-' + b.id, b.copia);
+      }
+      await scrivi('biblioteche', stato.biblioteche);
+      if (!nomeBiblioteca(stato.scelta)) await scegli(stato.biblioteche[0].id);
+      usaCopia();
       await salvaStato();
       if (registrati.size) messaggio(registrati.size === 1 ? 'Registrato nel catalogo del Mac: <strong>1</strong> libro.'
         : `Registrati nel catalogo del Mac: <strong>${registrati.size}</strong> libri.`);
@@ -129,9 +149,38 @@
       }
     } finally {
       stato.sincronizzando = false;
-      mostraStato(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
+      mostraStato(); disegnaBiblioteche(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
     }
   }
+
+  // ---------------------------------------------------------------- biblioteche
+  function usaCopia() {
+    stato.copia = stato.copie[stato.scelta] || null;
+    stato.catalogo = daCopia(stato.copia);
+  }
+
+  async function scegli(id) {
+    stato.scelta = id;
+    await scrivi('scelta', id);
+    usaCopia();
+  }
+
+  function disegnaBiblioteche() {
+    const sel = $('scelta-biblioteca');
+    sel.hidden = !piuBiblioteche();
+    $('nome-biblioteca').hidden = piuBiblioteche();
+    $('nome-biblioteca').textContent = nomeBiblioteca(stato.scelta) || 'Biblioteca';
+    sel.innerHTML = stato.biblioteche.map(b =>
+      `<option value="${esc(b.id)}"${b.id === stato.scelta ? ' selected' : ''}>${esc(b.nome)}</option>`).join('');
+  }
+
+  $('scelta-biblioteca').addEventListener('change', async e => {
+    if (scheda.elements.uuid.value) svuota();          // una modifica in corso resta nella sua biblioteca
+    await scegli(e.target.value);
+    $('cerca').value = '';
+    mostraStato(); disegnaBiblioteche(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
+    svuota();
+  });
 
   // ---------------------------------------------------------------- catalogo
   let vistaPrecedente = 'catalogo';
@@ -263,7 +312,7 @@
     $('isbn').value = codice;
     mostraEsito('<p>Cerco ' + esc(codice) + '…</p>');
     try {
-      const r = await chiedi('/api/isbn?isbn=' + encodeURIComponent(codice), {}, 12);
+      const r = await chiedi('/api/isbn?isbn=' + encodeURIComponent(codice) + '&biblioteca=' + encodeURIComponent(stato.scelta), {}, 12);
       const j = await r.json();
       stato.mac = true; mostraStato();
       risultato(j);
@@ -309,6 +358,7 @@
     if (!files.length) return;
     mostraEsito('<p>Leggo i dati dalle foto… (qualche secondo)</p>');
     const dati = new FormData();
+    dati.append('biblioteca', stato.scelta);
     for (const f of files) dati.append('foto', await Codici.comeJpeg(f), 'foto.jpg');
     try {
       const r = await chiedi('/api/foto', {method: 'POST', body: dati}, 90);
@@ -356,20 +406,26 @@
     } else {
       // «proposto»: il numero è quello suggerito dall'app, quindi il Mac può cambiarlo se nel frattempo è stato usato
       stato.coda.push({uuid: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), campi,
+        biblioteca: stato.scelta,
         proposto: !!campi.Inventario && campi.Inventario === propostoCorrente, creato: new Date().toISOString()});
     }
     await salvaStato();
     messaggio(`Salvato «${esc(campi.Titolo)}», inv. <strong>${esc(campi.Inventario || 'da assegnare')}</strong>, posizione ` +
-      `${esc(campi.Posizione || '—')}. Verrà registrato nel catalogo alla prossima sincronizzazione con il Mac.`);
+      `${esc(campi.Posizione || '—')}. Verrà registrato nel catalogo${piuBiblioteche() ? ' «' + esc(nomeBiblioteca(stato.scelta)) + '»' : ''} ` +
+      'alla prossima sincronizzazione con il Mac.');
     svuota(campi);
     mostraStato(); disegnaLista(); disegnaCoda();
     if (uuid) vai('coda');
     sincronizza(true);
   });
 
-  function modifica(uuid) {
+  async function modifica(uuid) {
     const v = stato.coda.find(x => x.uuid === uuid);
     if (!v) return;
+    if (v.biblioteca !== stato.scelta && nomeBiblioteca(v.biblioteca)) {
+      await scegli(v.biblioteca);
+      mostraStato(); disegnaBiblioteche(); disegnaLista(); riempiSuggerimenti();
+    }
     svuota();
     for (const c of CAMPI) scheda.elements[c].value = v.campi[c] || '';
     scheda.elements.uuid.value = uuid;
@@ -381,11 +437,16 @@
 
   // ---------------------------------------------------------------- da inviare
   function disegnaCoda() {
+    const sposta = v => nomeBiblioteca(v.biblioteca) ? '' : `<div class="riga2">Sposta in
+        <select data-sposta="${esc(v.uuid)}"><option value="">scegli…</option>${stato.biblioteche.map(b =>
+          `<option value="${esc(b.id)}">${esc(b.nome)}</option>`).join('')}</select></div>`;
     $('coda').innerHTML = stato.coda.length ? stato.coda.map(v => `
       <li>
-        <div class="riga1"><strong>${esc(v.campi.Titolo)}</strong></div>
+        <div class="riga1"><strong>${esc(v.campi.Titolo)}</strong>${piuBiblioteche() || !nomeBiblioteca(v.biblioteca)
+          ? ` <span class="etichetta">${esc(nomeBiblioteca(v.biblioteca) || 'biblioteca tolta dal Mac')}</span>` : ''}</div>
         <div class="riga2">${esc(v.campi.Autore || '')} · posizione <strong>${esc(v.campi.Posizione || '—')}</strong> · inv. ${esc(v.campi.Inventario || 'da assegnare')}</div>
         ${v.motivo ? `<div class="riga2 rosso">Il Mac non l'ha registrato: ${esc(v.motivo)}</div>` : ''}
+        ${sposta(v)}
         <div class="azioni-voce">
           <button class="bottone" data-modifica="${esc(v.uuid)}">Modifica</button>
           <button class="bottone pericolo" data-elimina="${esc(v.uuid)}">Elimina</button>
@@ -393,10 +454,21 @@
       </li>`).join('') : '<li class="vuoto">Niente da inviare.</li>';
     const recenti = stato.registrati.slice(0, 10);
     $('registrati').innerHTML = recenti.length ? '<h2>Registrati di recente</h2><ul class="lista">' + recenti.map(e => `
-      <li><div class="riga1">${esc(e.titolo)}</div>
+      <li><div class="riga1">${esc(e.titolo)}${piuBiblioteche() && nomeBiblioteca(e.biblioteca)
+        ? ` <span class="etichetta">${esc(nomeBiblioteca(e.biblioteca))}</span>` : ''}</div>
       <div class="riga2">inv. <strong>${esc(e.inventario || 'da assegnare')}</strong>${e.inventario_richiesto && e.inventario_richiesto !== e.inventario
         ? ` <span class="rosso">(${e.inventario ? 'numero cambiato' : 'numero già usato'}: era ${esc(e.inventario_richiesto)})</span>` : ''} · ${esc(data(e.registrato_il))}</div></li>`).join('') + '</ul>' : '';
   }
+  $('coda').addEventListener('change', async e => {
+    const u = e.target.dataset.sposta;
+    if (!u || !e.target.value) return;
+    const v = stato.coda.find(x => x.uuid === u);
+    if (!v) return;
+    v.biblioteca = e.target.value; v.proposto = false; delete v.motivo;
+    await salvaStato();
+    disegnaCoda(); disegnaLista(); mostraStato();
+    sincronizza(true);
+  });
   $('coda').addEventListener('click', async e => {
     const m = e.target.dataset.modifica, d = e.target.dataset.elimina;
     if (m) modifica(m);
@@ -425,12 +497,17 @@
       try { await navigator.serviceWorker.register('/app/sw.js', {scope: '/app/'}); } catch (e) { /* senza https non c'è */ }
     }
     if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
-    stato.copia = await leggi('copia') || null;
-    stato.catalogo = daCopia(stato.copia);
-    stato.coda = await leggi('coda') || [];
+    stato.biblioteche = await leggi('biblioteche') || stato.biblioteche;
+    const vecchia = await leggi('copia');                     // app della versione precedente: una biblioteca
+    if (vecchia && !(await leggi('copia-1'))) await scrivi('copia-1', vecchia);
+    for (const b of stato.biblioteche) stato.copie[b.id] = await leggi('copia-' + b.id) || null;
+    stato.scelta = await leggi('scelta') || '1';
+    if (!nomeBiblioteca(stato.scelta)) stato.scelta = stato.biblioteche[0].id;
+    usaCopia();
+    stato.coda = (await leggi('coda') || []).map(v => Object.assign({biblioteca: '1'}, v));
     stato.registrati = await leggi('registrati') || [];
     svuota();
-    mostraStato(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
+    mostraStato(); disegnaBiblioteche(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
     sincronizza(true);
   }
   // quando l'app torna in primo piano prova a inviare quello che è in attesa

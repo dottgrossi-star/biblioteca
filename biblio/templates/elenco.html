@@ -2,66 +2,44 @@
 {% block titolo %}Catalogo – Biblioteca{% endblock %}
 {% block contenuto %}
 <div class="intestazione">
-  <h1>Catalogo <span class="conteggio" id="conteggio">{{ libri|length }} libri</span></h1>
+  <h1>Catalogo <span class="conteggio" id="conteggio">{{ n }} libri</span></h1>
   <a class="bottone primario" href="{{ url_for('nuovo') }}">+ Nuovo acquisto</a>
 </div>
 
 <div class="filtri">
-  <input type="search" id="cerca" placeholder="Cerca per autore, titolo, editore, ISBN, inventario, note…" autofocus>
-  <select id="posizione">
-    <option value="">Tutte le posizioni</option>
-    {% for p in posizioni %}<option>{{ p }}</option>{% endfor %}
-  </select>
+  <input type="search" id="cerca" placeholder="Cerca in tutte le colonne: autore, titolo, editore, ISBN, inventario, note…" autofocus>
+  <details class="colonne" id="scelta-colonne">
+    <summary class="bottone">Colonne</summary>
+    <div class="menu-colonne" id="menu-colonne"></div>
+  </details>
 </div>
 
+<div class="barra-vista">
+  <span id="descrizione-ordine" class="tenue"></span>
+  <span class="azioni-vista">
+    <button type="button" class="bottone piccolo" id="azzera">Togli ordinamento e filtri</button>
+    <button type="button" class="bottone piccolo" id="scarica-vista">Scarica questa vista in Excel</button>
+  </span>
+</div>
+<p class="nota">Clic sul nome di una colonna per ordinare (un altro clic inverte, un terzo toglie); con il tasto
+  Maiuscole premuto si aggiunge una seconda colonna di ordinamento. Sotto i nomi si filtra colonna per colonna.
+  Il file Excel del catalogo resta ordinato per autore e titolo.</p>
+
+<div class="contenitore-tabella">
 <table class="catalogo" id="tabella">
-  <thead>
-    <tr><th>Autore</th><th>Titolo</th><th>Editore</th><th>Anno</th><th>Posizione</th><th>Inventario</th></tr>
-  </thead>
-  <tbody>
-  {% for i, l in libri %}
-    <tr id="libro-{{ i }}" data-href="{{ url_for('libro', indice=i) }}"
-        data-pos="{{ l['Posizione'] or '' }}"
-        data-testo="{{ [l['Autore'], l['Titolo'], l['Editore'], l['ISBN'], l['Inventario'], l['Serie'], l['Note 1'], l['Note 2'], l['Data']]|select|join(' ') }}"
-        class="{{ 'evidenziato' if evidenzia == i }}">
-      <td>{{ l['Autore'] or '' }}</td>
-      <td><a href="{{ url_for('libro', indice=i) }}">{{ l['Titolo'] or '' }}</a>
-        {% if l['N. voci con stesso titolo'] > 1 %}<span class="etichetta" title="{{ l['Tipo relazione'] }}: {{ l['Altre voci collegate'] }}">{{ l['N. voci con stesso titolo'] }} voci</span>{% endif %}</td>
-      <td>{{ l['Editore'] or '' }}</td>
-      <td>{{ l['Data'] or '' }}</td>
-      <td>{{ l['Posizione'] or '' }}</td>
-      <td class="nowrap">{{ l['Inventario'] or '' }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
+  <thead><tr id="intestazioni"></tr><tr id="filtri-colonne" class="filtri-colonne"></tr></thead>
+  <tbody id="corpo"></tbody>
 </table>
+</div>
 <p id="nessuno" class="vuoto" hidden>Nessun libro corrisponde alla ricerca.</p>
+
+<form id="modulo-vista" method="post" action="{{ url_for('vista_excel') }}" hidden>
+  <input type="hidden" name="colonne"><input type="hidden" name="righe"><input type="hidden" name="descrizione">
+</form>
 {% endblock %}
 {% block script %}
-<script>
-(function () {
-  const campo = document.getElementById('cerca'), pos = document.getElementById('posizione');
-  const righe = Array.from(document.querySelectorAll('#tabella tbody tr'));
-  const piega = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  righe.forEach(r => { r._t = piega(r.dataset.testo); });
-  function filtra() {
-    const parole = piega(campo.value).split(/\s+/).filter(Boolean), p = pos.value;
-    let n = 0;
-    for (const r of righe) {
-      const ok = (!p || r.dataset.pos === p) && parole.every(w => r._t.includes(w));
-      r.hidden = !ok; if (ok) n++;
-    }
-    document.getElementById('conteggio').textContent = n + (n === 1 ? ' libro' : ' libri');
-    document.getElementById('nessuno').hidden = n > 0;
-  }
-  campo.addEventListener('input', filtra);
-  pos.addEventListener('change', filtra);
-  document.querySelector('#tabella tbody').addEventListener('click', e => {
-    if (e.target.closest('a')) return;
-    const r = e.target.closest('tr'); if (r) location.href = r.dataset.href;
-  });
-  const ev = document.querySelector('.evidenziato');
-  if (ev) ev.scrollIntoView({block: 'center'});
-})();
-</script>
+<script id="dati-catalogo" type="application/json">{{ {"colonne": colonne, "righe": righe, "evidenzia": evidenzia,
+  "biblioteca": biblioteca_corrente.id if biblioteca_corrente else "1",
+  "base_libro": url_for('libro', indice=0)[:-1]}|tojson }}</script>
+<script src="{{ url_for('static', filename='catalogo.js') }}"></script>
 {% endblock %}

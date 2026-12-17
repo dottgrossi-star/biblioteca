@@ -28,3 +28,4 @@ body.app { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
 .dettaglio dd { margin: 0; }
 #messaggi .avviso { font-size: 14px; }
 @media (max-width: 760px) { .app .griglia { grid-template-columns: 1fr 1fr; } }
+.scelta-biblioteca-app { font: 600 17px Georgia, serif; width: auto; max-width: 70vw; padding: 4px 8px; margin-bottom: 2px; }

@@ -37,7 +37,7 @@ controlli), oppure se caricare un file Excel che ha già la struttura del catalo
 - Si apre il browser su `http://127.0.0.1:8100/`. Finché il programma è aperto il Mac non va in stop,
   così iPad e telefoni possono raggiungerlo.
 
-Il catalogo è il file `dati/catalogo.xlsx`, scaricabile da *Impostazioni → Scarica il catalogo Excel*.
+Il catalogo è il file `dati/catalogo.xlsx` (le altre biblioteche in `dati/biblioteche/2` e `3`), scaricabile da *Impostazioni → Scarica il catalogo Excel*.
 
 ## Aggiornamenti
 
@@ -50,8 +50,15 @@ Se il programma è stato scaricato con `git clone`, l'aggiornamento fa `git pull
 
 ## Cosa fa
 
-- **Catalogo**: ricerca immediata per autore, titolo, editore, ISBN, inventario, note; filtro per
-  posizione; clic su un libro per correggerlo o eliminarlo.
+- **Catalogo**: ricerca immediata in tutte le colonne; come in Excel si ordina cliccando sul nome di
+  una colonna (con il tasto Maiuscole anche su più colonne: per esempio per Posizione e poi per
+  Autore), si filtra colonna per colonna, si scelgono le colonne da vedere e si scarica la vista in
+  Excel. Cambia solo la vista: il file del catalogo resta ordinato per autore e titolo. Clic su un
+  libro per correggerlo o eliminarlo.
+- **Fino a tre biblioteche** nello stesso programma (*Impostazioni → Biblioteche*), ognuna con il suo
+  catalogo Excel, le sue copie di sicurezza e la sua numerazione d'inventario; si passa dall'una
+  all'altra dal menu in alto a sinistra. Anche nell'app per iPad e telefoni si sceglie la biblioteca.
+  Una biblioteca tolta dall'elenco non viene cancellata (resta in `dati/biblioteche_archiviate`).
 - **Nuovo acquisto**, nello stesso formato delle voci esistenti:
   - **numero di inventario proposto da solo**: il progressivo successivo più l'anno di registrazione
     (dopo `2037-2024` viene `2038-2026`). Si può scrivere un altro numero, oppure lasciarlo vuoto e
