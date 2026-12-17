@@ -4,6 +4,15 @@
 <h1>Impostazioni</h1>
 
 <section class="riquadro">
+  <h2>Aggiornamenti del programma</h2>
+  {% if aggiornamento_disponibile %}
+    <div class="avviso attenzione">È disponibile una nuova versione del programma.</div>
+  {% endif %}
+  <p>Il programma si aggiorna da qui, senza usare il Terminale. Il catalogo non viene toccato.</p>
+  <p><a class="bottone{{ ' primario' if aggiornamento_disponibile }}" href="{{ url_for('aggiornamenti', controlla=1) }}">Controlla aggiornamenti</a></p>
+</section>
+
+<section class="riquadro">
   <h2>Il file del catalogo</h2>
   {% if info %}
     <p>Il catalogo è il file Excel <code>{{ percorso }}</code>: <strong>{{ info.n }} libri</strong>.
@@ -13,8 +22,16 @@
        <strong>non modificarlo mentre si inseriscono libri dal programma</strong>.</p>
     <p><a class="bottone primario" href="{{ url_for('scarica') }}">Scarica il catalogo Excel</a></p>
   {% else %}
-    <p class="avviso attenzione">Per cominciare carica il file Excel del catalogo che usi già
-      (con il foglio «Catalogo completo»).</p>
+    <p class="avviso attenzione">Per cominciare scegli una delle due strade.</p>
+    <h3>Una biblioteca nuova</h3>
+    <p>Il programma crea un catalogo Excel vuoto, con le stesse colonne, gli stessi fogli e le stesse regole
+       (numero di inventario «progressivo-anno», avviso dei doppioni, controlli).</p>
+    <form method="post" action="{{ url_for('nuovo_catalogo') }}" class="in-linea">
+      <input name="nome" placeholder="Nome della biblioteca (facoltativo)" maxlength="80">
+      <button class="bottone primario">Inizia con un catalogo vuoto</button>
+    </form>
+    <h3>Un catalogo che hai già</h3>
+    <p>Carica il file Excel del catalogo (con il foglio «Catalogo completo» e le stesse colonne).</p>
   {% endif %}
   <form method="post" action="{{ url_for('carica') }}" enctype="multipart/form-data" class="in-linea"
         {% if info %}onsubmit="return confirm('Il catalogo attuale verrà sostituito da questo file (una copia resta tra le copie di sicurezza). Continuare?');"{% endif %}>

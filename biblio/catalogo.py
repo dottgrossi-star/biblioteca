@@ -251,6 +251,18 @@ def leggi_libri(percorso):
     return libri
 
 
+MODELLO_VUOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modello", "catalogo_vuoto.xlsx")
+
+
+def crea_vuoto(destinazione, nome=None):
+    """Un catalogo nuovo, senza libri, con gli stessi fogli, colonne e formule di quello di partenza."""
+    wb = openpyxl.load_workbook(MODELLO_VUOTO)
+    if nome:
+        wb[FOGLIO_LEGENDA]["A1"] = f"Catalogo {nome} – guida alla consultazione"
+    os.makedirs(os.path.dirname(os.path.abspath(destinazione)), exist_ok=True)
+    wb.save(destinazione)
+
+
 def scrivi_libri(percorso, libri, destinazione=None):
     """Riscrive i fogli del file a partire dall'elenco dei libri (già nell'ordine voluto)."""
     gruppi = ricalcola(libri)

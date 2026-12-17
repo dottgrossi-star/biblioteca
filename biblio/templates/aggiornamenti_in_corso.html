@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titolo %}Aggiornamento in corso – Biblioteca{% endblock %}
+{% block contenuto %}
+<section class="riquadro" style="max-width:560px;margin:3rem auto;text-align:center">
+  <h1>Aggiornamento in corso</h1>
+  <p id="messaggio">Avvio…</p>
+  <p class="tenue">Non chiudere il programma: la pagina si aggiornerà da sola al termine (di solito meno di un minuto).</p>
+  <div id="errore" class="avviso errore" hidden style="text-align:left;white-space:pre-wrap"></div>
+  <p id="indietro" hidden><a class="bottone" href="{{ url_for('aggiornamenti') }}">Torna agli aggiornamenti</a></p>
+</section>
+{% endblock %}
+{% block script %}
+<script>
+(() => {
+  const obiettivo = {{ obiettivo|tojson }};
+  const messaggio = document.getElementById('messaggio');
+  async function controlla() {
+    try {
+      const r = await fetch({{ url_for('aggiornamenti_stato')|tojson }}, {cache: 'no-store'});
+      if (r.ok) {
+        const s = await r.json();
+        if (s.fase === 'completato') { messaggio.textContent = s.messaggio; return; }
+        if (s.installata === obiettivo && s.fase === 'inattivo') {   // il programma si è riavviato
+          messaggio.textContent = 'Aggiornamento completato.';
+          location.href = {{ url_for('aggiornamenti', controlla=1)|tojson }};
+          return;
+        }
+        if (s.fase === 'errore') {
+          messaggio.textContent = 'Aggiornamento non riuscito: il programma è rimasto alla versione di prima.';
+          const box = document.getElementById('errore'); box.textContent = s.errore; box.hidden = false;
+          document.getElementById('indietro').hidden = false;
+          return;
+        }
+        if (s.messaggio) messaggio.textContent = s.messaggio;
+      }
+    } catch (e) {
+      messaggio.textContent = 'Riavvio del programma…';
+    }
+    setTimeout(controlla, 1500);
+  }
+  controlla();
+})();
+</script>
+{% endblock %}

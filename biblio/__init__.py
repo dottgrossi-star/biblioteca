@@ -5,10 +5,14 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
+from pathlib import Path
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    send_file, url_for)
 
+from . import aggiornamento as A
 from . import catalogo as C
 from . import controlli as K
 from . import foto as F
@@ -55,12 +59,13 @@ def create_app(cartella_dati=None):
 
     @app.context_processor
     def comuni():
-        return {"foto_attiva": bool(chiave_api()), "rete": app.config.get("RETE")}
+        return {"foto_attiva": bool(chiave_api()), "rete": app.config.get("RETE"),
+                "aggiornamento_disponibile": app.config.get("AGGIORNAMENTO_DISPONIBILE")}
 
     @app.before_request
     def serve_il_catalogo():
-        libere = {"impostazioni", "carica", "static", "app_pagina", "app_manifest", "app_sw",
-                  "dispositivi", "certificato"}
+        libere = {"impostazioni", "carica", "nuovo_catalogo", "static", "app_pagina", "app_manifest", "app_sw",
+                  "dispositivi", "certificato", "aggiornamenti", "aggiornamenti_avvia", "aggiornamenti_stato"}
         if request.endpoint not in libere and not cat.esiste():
             return redirect(url_for("impostazioni"))
 
@@ -293,6 +298,17 @@ def create_app(cartella_dati=None):
         flash(f"Catalogo caricato: {len(cat.libri())} libri.")
         return redirect(url_for("elenco"))
 
+    @app.route("/nuovo-catalogo", methods=["POST"])
+    def nuovo_catalogo():
+        if cat.esiste():
+            flash("C'è già un catalogo: per ricominciare da zero usa prima «Sostituisci con un altro file».", "errore")
+            return redirect(url_for("impostazioni"))
+        nome = (request.form.get("nome") or "").strip()[:80]
+        C.crea_vuoto(cat.percorso, nome or None)
+        flash("Catalogo nuovo creato. Il primo libro avrà il numero di inventario "
+              f"{C.prossimo_inventario([])}; puoi sempre scriverne un altro a mano.")
+        return redirect(url_for("nuovo"))
+
     @app.route("/scarica")
     def scarica():
         return send_file(cat.percorso, as_attachment=True, download_name="catalogo_biblioteca.xlsx")
@@ -303,7 +319,95 @@ def create_app(cartella_dati=None):
             abort(404)
         return send_file(os.path.join(cat.copie, nome), as_attachment=True, download_name=nome)
 
+    # ------------------------------------------------------------ aggiornamenti del programma
+
+    stato = {"fase": "inattivo", "messaggio": "", "errore": None, "obiettivo": None}
+    lucchetto = threading.Lock()
+    def programma():
+        return Path(app.config.get("CARTELLA_PROGRAMMA") or A.CARTELLA_PROGRAMMA)
+
+    def imposta(**valori):
+        with lucchetto:
+            stato.update(valori)
+
+    @app.route("/impostazioni/aggiornamenti")
+    def aggiornamenti():
+        installata = A.versione_installata(dati, programma())
+        disponibile, errore = None, None
+        if request.args.get("controlla"):
+            try:
+                disponibile = A.ultima_versione(installata.get("sha"))
+                app.config["AGGIORNAMENTO_DISPONIBILE"] = not disponibile["aggiornato"]
+            except A.ErroreAggiornamento as e:
+                errore = str(e)
+        return render_template("aggiornamenti.html", installata=installata, disponibile=disponibile, errore=errore,
+                               precedente=(programma() / A.PRECEDENTE).is_dir(),
+                               in_corso=stato["fase"] not in ("inattivo", "errore", "completato"))
+
+    def esegui(sha, data):
+        """Aggiornamento completo, in sottofondo; alla fine il programma si riavvia."""
+        try:
+            if cat.esiste():
+                imposta(fase="copia", messaggio="Copia di sicurezza del catalogo…")
+                cat._copia_di_sicurezza("prima-aggiornamento")
+            installa = app.config.get("INSTALLA_COMPONENTI") or A.installa_componenti
+            if A.con_git(programma()):
+                imposta(fase="scaricamento", messaggio="Scaricamento e installazione della nuova versione…")
+                A.aggiorna_con_git(programma(), installa=installa)
+            else:
+                imposta(fase="scaricamento", messaggio="Scaricamento della nuova versione…")
+                contenuto = A.scarica(sha)
+                imposta(fase="installazione", messaggio="Installazione…")
+                A.applica(contenuto, dati, sha, data, cartella_programma=programma(), installa=installa)
+        except Exception as e:  # noqa: BLE001 - qualsiasi errore va mostrato
+            messaggio = str(e) if isinstance(e, A.ErroreAggiornamento) else f"Errore imprevisto: {e}"
+            imposta(fase="errore", messaggio="", errore=messaggio)
+            return
+        app.config["AGGIORNAMENTO_DISPONIBILE"] = False
+        if app.config.get("RIAVVIABILE"):
+            imposta(fase="riavvio", messaggio="Riavvio del programma…")
+            time.sleep(1.5)
+            A.riavvia()
+        else:
+            imposta(fase="completato", messaggio="Aggiornamento installato: chiudi e riapri il programma.")
+
+    @app.route("/impostazioni/aggiornamenti/avvia", methods=["POST"])
+    def aggiornamenti_avvia():
+        sha, data = request.form.get("sha", ""), request.form.get("data", "")
+        if len(sha) != 40:
+            flash("Controlla prima gli aggiornamenti disponibili.", "errore")
+            return redirect(url_for("aggiornamenti"))
+        with lucchetto:
+            if stato["fase"] not in ("inattivo", "errore", "completato"):
+                flash("Un aggiornamento è già in corso.", "errore")
+                return redirect(url_for("aggiornamenti"))
+            stato.update(fase="avvio", messaggio="Avvio…", errore=None, obiettivo=sha)
+        if app.config.get("AGGIORNA_SUBITO"):  # nei test
+            esegui(sha, data)
+        else:
+            threading.Thread(target=esegui, args=(sha, data), daemon=True).start()
+        return render_template("aggiornamenti_in_corso.html", obiettivo=sha)
+
+    @app.route("/impostazioni/aggiornamenti/stato")
+    def aggiornamenti_stato():
+        with lucchetto:
+            risposta = dict(stato)
+        risposta["installata"] = A.versione_installata(dati, programma()).get("sha")
+        return jsonify(risposta)
+
     return app
+
+
+def controlla_aggiornamenti_in_sottofondo(app):
+    """All'avvio: se c'è una versione nuova compare l'avviso nel menu (Impostazioni)."""
+    def controlla():
+        try:
+            installata = A.versione_installata(app.config["DATI"], A.CARTELLA_PROGRAMMA).get("sha")
+            if installata:
+                app.config["AGGIORNAMENTO_DISPONIBILE"] = not A.ultima_versione(installata)["aggiornato"]
+        except Exception:  # noqa: BLE001 - senza internet semplicemente non c'è l'avviso
+            pass
+    threading.Thread(target=controlla, daemon=True).start()
 
 
 # ---------------------------------------------------------------- aiuti

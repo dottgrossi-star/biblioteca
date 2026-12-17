@@ -429,3 +429,148 @@ def test_pagina_ed_excel_dei_controlli(client):
     r = client.get("/controlli.xlsx")
     wb = openpyxl.load_workbook(io.BytesIO(r.data))
     assert wb.sheetnames == ["Da controllare", "Spiegazioni"]
+
+
+# ---------------------------------------------------------------- aggiornamenti del programma
+
+from biblio import aggiornamento as A  # noqa: E402
+
+
+def _programma_finto(cartella, versione):
+    (cartella / "biblio").mkdir(parents=True, exist_ok=True)
+    (cartella / "avvia.py").write_text(f"# {versione}\n")
+    (cartella / "biblio" / "__init__.py").write_text(f"# {versione}\n")
+    (cartella / "requirements.txt").write_text("")
+    (cartella / "Avvia Biblioteca.command").write_text("#!/bin/sh\n")
+
+
+def test_novita_dai_messaggi():
+    c = [{"commit": {"message": "Titolo breve\n\nPrimo paragrafo\nsu due righe.\n\nSecondo.\n\n"
+                                "Co-Authored-By: X <x@y>\nClaude-Session: z",
+                     "committer": {"date": "2026-12-17T10:00:00Z"}}}]
+    assert A._novita(c) == [{"titolo": "Titolo breve", "dettagli": ["Primo paragrafo su due righe.", "Secondo."],
+                             "data": "2026-12-17"}]
+
+
+def test_aggiornamento_da_archivio(tmp_path, monkeypatch):
+    programma = tmp_path / "programma"
+    _programma_finto(programma, "vecchia")
+    dati = programma / "dati"
+    dati.mkdir()
+    shutil.copy(PROVA, dati / "catalogo.xlsx")
+    prima = (dati / "catalogo.xlsx").read_bytes()
+
+    nuova = tmp_path / "nuova" / "dottgrossi-star-biblioteca-abc1234"
+    _programma_finto(nuova, "nuova")
+    (nuova / "LEGGIMI.txt").write_text("nuovo file")
+    archivio = io.BytesIO()
+    import zipfile
+    with zipfile.ZipFile(archivio, "w") as z:
+        for f in nuova.rglob("*"):
+            z.write(f, f.relative_to(nuova.parent))
+    sha = "a" * 40
+    monkeypatch.setattr(A, "scarica", lambda s, repository=A.REPOSITORY: archivio.getvalue())
+    monkeypatch.setattr(A, "ultima_versione", lambda installata=None, repository=None: {
+        "sha": sha, "ramo": "main", "data": "2026-12-17", "aggiornato": False,
+        "novita": [{"titolo": "Ricerca nel catalogo SBN", "dettagli": [], "data": "2026-12-17"}]})
+
+    app = create_app(str(dati))
+    app.config.update(CARTELLA_PROGRAMMA=str(programma), AGGIORNA_SUBITO=True, INSTALLA_COMPONENTI=lambda r: None)
+    client = app.test_client()
+    pagina = client.get("/impostazioni/aggiornamenti?controlla=1").get_data(as_text=True)
+    assert "Nuova versione disponibile" in pagina and "Ricerca nel catalogo SBN" in pagina
+    assert "aggiornamento</span>" in client.get("/impostazioni").get_data(as_text=True)   # avviso nel menu
+
+    client.post("/impostazioni/aggiornamenti/avvia", data={"sha": sha, "data": "2026-12-17"})
+    stato = client.get("/impostazioni/aggiornamenti/stato").get_json()
+    assert stato["fase"] == "completato" and stato["installata"] == sha
+    assert (programma / "avvia.py").read_text() == "# nuova\n"
+    assert (programma / "LEGGIMI.txt").exists()
+    assert (programma / "versione_precedente" / "avvia.py").read_text() == "# vecchia\n"
+    assert (dati / "catalogo.xlsx").read_bytes() == prima                   # il catalogo non si tocca
+    assert any("prima-aggiornamento" in f for f in os.listdir(dati / "copie"))
+    assert os.access(programma / "Avvia Biblioteca.command", os.X_OK)
+
+
+def test_aggiornamento_non_riuscito_lascia_tutto_come_prima(tmp_path):
+    programma = tmp_path / "programma"
+    _programma_finto(programma, "vecchia")
+    (programma / "dati").mkdir()
+    nuova = tmp_path / "nuova" / "radice"
+    _programma_finto(nuova, "nuova")
+    archivio = io.BytesIO()
+    import zipfile
+    with zipfile.ZipFile(archivio, "w") as z:
+        for f in nuova.rglob("*"):
+            z.write(f, f.relative_to(nuova.parent))
+
+    def installazione_fallita(requisiti):
+        raise A.ErroreAggiornamento("niente internet")
+    with pytest.raises(A.ErroreAggiornamento):
+        A.applica(archivio.getvalue(), programma / "dati", "b" * 40, "2026-12-17",
+                  cartella_programma=programma, installa=installazione_fallita)
+    assert (programma / "avvia.py").read_text() == "# vecchia\n"
+    assert not (programma / "dati" / "versione.json").exists()
+
+
+def test_aggiornamento_con_git(tmp_path, monkeypatch):
+    import subprocess
+
+    def git(cartella, *a):
+        subprocess.run(["git", "-c", "user.name=prova", "-c", "user.email=prova@example.org", *a],
+                       cwd=cartella, check=True, capture_output=True)
+    origine = tmp_path / "origine"
+    _programma_finto(origine, "vecchia")
+    git(tmp_path, "init", "-q", "-b", "main", str(origine))
+    git(origine, "add", "-A")
+    git(origine, "commit", "-q", "-m", "prima")
+    copia = tmp_path / "copia"
+    git(tmp_path, "clone", "-q", str(origine), str(copia))
+    (origine / "avvia.py").write_text("# nuova\n")
+    git(origine, "commit", "-q", "-am", "seconda")
+    monkeypatch.setattr(A, "URL_GIT", str(origine))
+
+    assert A.con_git(copia)
+    vecchia = A.versione_installata(tmp_path, copia)["sha"]
+    A.aggiorna_con_git(copia, installa=lambda r: None)
+    assert (copia / "avvia.py").read_text() == "# nuova\n"
+    assert A.versione_installata(tmp_path, copia)["sha"] != vecchia
+
+    # se l'installazione dei componenti non riesce si torna indietro
+    (origine / "avvia.py").write_text("# terza\n")
+    git(origine, "commit", "-q", "-am", "terza")
+
+    def fallita(r):
+        raise A.ErroreAggiornamento("niente internet")
+    with pytest.raises(A.ErroreAggiornamento):
+        A.aggiorna_con_git(copia, installa=fallita)
+    assert (copia / "avvia.py").read_text() == "# nuova\n"
+
+
+# ---------------------------------------------------------------- biblioteca nuova
+
+def test_catalogo_vuoto(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = create_app(str(tmp_path)).test_client()
+    assert "Inizia con un catalogo vuoto" in client.get("/impostazioni").get_data(as_text=True)
+    r = client.post("/nuovo-catalogo", data={"nome": "dello studio Rossi"})
+    assert r.headers["Location"].endswith("/nuovo")
+    assert C.leggi_libri(str(tmp_path / "catalogo.xlsx")) == []
+    wb = openpyxl.load_workbook(tmp_path / "catalogo.xlsx")
+    assert wb["Legenda"]["A1"].value == "Catalogo dello studio Rossi – guida alla consultazione"
+    assert "VERIFICA" not in wb.sheetnames
+    anno = __import__("datetime").date.today().year
+    assert f'value="1-{anno}"' in client.get("/nuovo").get_data(as_text=True)
+    assert client.get("/controlli").status_code == 200
+    assert client.get("/").status_code == 200
+
+    for titolo in ("Primo libro", "Secondo libro"):
+        client.post("/nuovo", data={"Titolo": titolo, "Autore": "Rossi M.", "Inventario": "", "conferma": "1"})
+    libri = C.leggi_libri(str(tmp_path / "catalogo.xlsx"))
+    assert [l["Titolo"] for l in libri] == ["Primo libro", "Secondo libro"]
+    wb = openpyxl.load_workbook(tmp_path / "catalogo.xlsx")
+    assert wb["Catalogo completo"].tables["CatalogoLibri"].ref == "A1:P3"
+    assert wb["Legenda"]["B2"].value == 2
+    # non si crea un secondo catalogo sopra a quello esistente
+    client.post("/nuovo-catalogo", data={"nome": "x"})
+    assert len(C.leggi_libri(str(tmp_path / "catalogo.xlsx"))) == 2

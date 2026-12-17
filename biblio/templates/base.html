@@ -14,7 +14,8 @@
     <a href="{{ url_for('nuovo') }}" class="{{ 'attivo' if request.endpoint == 'nuovo' }}">+ Nuovo acquisto</a>
     <a href="{{ url_for('controlli') }}" class="{{ 'attivo' if request.endpoint == 'controlli' }}">Controlli</a>
     <a href="{{ url_for('dispositivi') }}" class="{{ 'attivo' if request.endpoint == 'dispositivi' }}">iPad e telefoni</a>
-    <a href="{{ url_for('impostazioni') }}" class="{{ 'attivo' if request.endpoint == 'impostazioni' }}">Impostazioni</a>
+    <a href="{{ url_for('impostazioni') }}" class="{{ 'attivo' if request.endpoint in ('impostazioni', 'aggiornamenti') }}"
+       {% if aggiornamento_disponibile %}title="È disponibile una nuova versione del programma"{% endif %}>Impostazioni{% if aggiornamento_disponibile %} <span class="pallino">aggiornamento</span>{% endif %}</a>
   </nav>
 </header>
 <main>

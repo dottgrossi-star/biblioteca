@@ -85,3 +85,9 @@ code { background: #f2eee7; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .controlli h2 { margin-top: 0; }
 .controlli table.catalogo { margin-top: 8px; }
 .controlli .conteggio-cat { color: var(--tenue); font-weight: 400; }
+.pallino { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 10px; font-size: 12px;
+  background: var(--accento); color: #fff; vertical-align: 1px; }
+ul.novita { padding-left: 20px; }
+ul.novita li { margin: 6px 0; }
+ul.novita details { margin: 2px 0 0; color: var(--tenue); font-size: 14px; }
+.tenue { color: var(--tenue); }

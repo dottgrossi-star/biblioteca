@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titolo %}Aggiornamenti – Biblioteca{% endblock %}
+{% block contenuto %}
+<p><a href="{{ url_for('impostazioni') }}">← Impostazioni</a></p>
+<h1>Aggiornamenti del programma</h1>
+<p class="tenue">Il catalogo e gli altri dati non vengono mai toccati; prima di ogni aggiornamento si fa comunque una
+  copia di sicurezza del catalogo.</p>
+
+<section class="riquadro">
+  <h2>Versione installata</h2>
+  {% if installata.sha %}
+    <p>Versione del <strong>{{ installata.data }}</strong> <span class="tenue">({{ installata.sha[:7] }}{% if installata.installata_il %}, installata il {{ installata.installata_il }}{% endif %})</span></p>
+  {% else %}
+    <p class="tenue">Non registrata: il programma è stato scaricato a mano. Dopo il primo aggiornamento da qui la
+      versione verrà registrata.</p>
+  {% endif %}
+
+  {% if errore %}<div class="avviso errore">{{ errore }}</div>{% endif %}
+  {% if disponibile %}
+    {% if disponibile.aggiornato %}
+      <div class="avviso ok">Il programma è aggiornato all'ultima versione ({{ disponibile.data }}).</div>
+    {% else %}
+      <h3>Nuova versione disponibile · {{ disponibile.data }}</h3>
+      {% if disponibile.novita %}
+      <p class="tenue">Novità{% if not installata.sha %} (ultime modifiche){% endif %}:</p>
+      <ul class="novita">
+        {% for n in disponibile.novita %}
+        <li><strong>{{ n.titolo }}</strong> <span class="tenue">· {{ n.data }}</span>
+          {% if n.dettagli %}<details><summary>dettagli</summary>{% for d in n.dettagli %}<p>{{ d }}</p>{% endfor %}</details>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('aggiornamenti_avvia') }}"
+            onsubmit="return confirm('Aggiornare ora il programma? Si fa prima una copia del catalogo; poi il programma si riavvia da solo.')">
+        <input type="hidden" name="sha" value="{{ disponibile.sha }}"><input type="hidden" name="data" value="{{ disponibile.data }}">
+        <button class="bottone primario" {% if in_corso %}disabled{% endif %}>Aggiorna ora</button>
+      </form>
+    {% endif %}
+  {% else %}
+    <p><a class="bottone primario" href="{{ url_for('aggiornamenti', controlla=1) }}">Controlla aggiornamenti</a></p>
+  {% endif %}
+</section>
+
+{% if precedente %}
+<section class="riquadro">
+  <h2>Tornare alla versione precedente</h2>
+  <p>La versione di prima dell'ultimo aggiornamento è conservata nella cartella <code>versione_precedente</code>
+    del programma. Se qualcosa non funziona, scrivi a chi ti ha dato il programma.</p>
+</section>
+{% endif %}
+{% endblock %}

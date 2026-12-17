@@ -1,20 +1,52 @@
 # Biblioteca
 
-Programma per il catalogo dei libri. **Il catalogo resta il file Excel di sempre**
-(«Catalogo completo», «RICERCA LIBRI», «Titoli con più voci», «Legenda», «VERIFICA»): il
-programma lo legge e lo aggiorna mantenendo colonne, ordine e formule. Si usa dal browser, come la
+Programma per il catalogo dei libri. **Il catalogo è un file Excel**
+(«Catalogo completo», «RICERCA LIBRI», «Titoli con più voci», «Legenda»): il programma lo legge e lo
+aggiorna mantenendo colonne, ordine e formule, e lo si può sempre aprire con Excel o Numbers. Si usa dal browser, come la
 Cartella Clinica.
+
+## Installazione su un altro computer
+
+Il programma è gratuito e chiunque può usarlo per la propria biblioteca: i dati restano sul suo
+computer, non vengono mai inviati a GitHub né ad altri.
+
+**Mac**: aprire il Terminale (Cmd + barra spaziatrice, scrivere «Terminale», Invio), incollare questa
+riga e premere Invio:
+
+```
+curl -fsSL https://raw.githubusercontent.com/dottgrossi-star/biblioteca/main/installa_mac.sh | bash
+```
+
+Il programma viene messo in *Documenti → biblioteca* e si apre da solo. Installato così, macOS non
+blocca il file di avvio. Se manca Python, il Mac propone di installare gli «strumenti per gli
+sviluppatori»: accettare e poi incollare di nuovo la stessa riga.
+
+**Windows**: installare Python da [python.org](https://www.python.org/downloads/); scaricare il
+programma da GitHub (*Code → Download ZIP*), estrarre la cartella e fare doppio clic su
+`avvia_windows.bat`.
+
+Al primo avvio si sceglie se **iniziare con un catalogo vuoto**, con le stesse colonne, gli stessi
+fogli e le stesse regole (inventario «progressivo-anno» che parte da 1, avviso dei doppioni,
+controlli), oppure se caricare un file Excel che ha già la struttura del catalogo.
 
 ## Avvio
 
 - **Mac**: doppio clic su `Avvia Biblioteca.command` (la prima volta installa i componenti: serve
-  internet e Python 3, da python.org).
+  internet e Python 3).
 - **Windows**: doppio clic su `avvia_windows.bat`.
 - Si apre il browser su `http://127.0.0.1:8100/`. Finché il programma è aperto il Mac non va in stop,
   così iPad e telefoni possono raggiungerlo.
 
-Al primo avvio il programma chiede il file Excel del catalogo: lo copia in `dati/catalogo.xlsx`
-e da lì in avanti lavora su quella copia (scaricabile da *Impostazioni → Scarica il catalogo Excel*).
+Il catalogo è il file `dati/catalogo.xlsx`, scaricabile da *Impostazioni → Scarica il catalogo Excel*.
+
+## Aggiornamenti
+
+*Impostazioni → Controlla aggiornamenti*: mostra le novità e con «Aggiorna ora» installa la nuova
+versione e riavvia il programma (su Windows lo si chiude e riapre a mano). Quando c'è una versione nuova
+compare l'avviso «aggiornamento» accanto a *Impostazioni* nel menu. La cartella `dati` (catalogo,
+copie di sicurezza, chiavi, certificati) non viene mai toccata e prima di aggiornare si fa una copia
+del catalogo; la versione precedente resta in `versione_precedente/`. Non serve nessun account GitHub.
+Se il programma è stato scaricato con `git clone`, l'aggiornamento fa `git pull`.
 
 ## Cosa fa
 

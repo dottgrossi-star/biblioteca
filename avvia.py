@@ -14,7 +14,7 @@ import webbrowser
 
 from cheroot import wsgi
 
-from biblio import CARTELLA_DATI, create_app, rete
+from biblio import CARTELLA_DATI, controlla_aggiornamenti_in_sottofondo, create_app, rete
 
 PORTA = int(os.environ.get("BIBLIOTECA_PORTA", "8100"))              # la Cartella Clinica usa 8000 e 8443
 PORTA_HTTPS = int(os.environ.get("BIBLIOTECA_PORTA_HTTPS", "8143"))
@@ -42,6 +42,9 @@ def main():
         return
 
     app = create_app()
+    # dopo un aggiornamento il programma si riavvia da solo (su Windows si chiude e si riapre a mano)
+    app.config["RIAVVIABILE"] = os.name != "nt"
+    controlla_aggiornamenti_in_sottofondo(app)
     server = []
     if in_rete:
         from cheroot.ssl.builtin import BuiltinSSLAdapter
