@@ -89,7 +89,7 @@
     try {
       const r = await chiedi('/app/sincronizza', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({libri: stato.coda.map(v => Object.assign({uuid: v.uuid}, v.campi))}),
+        body: JSON.stringify({libri: stato.coda.map(v => Object.assign({uuid: v.uuid, proposto: !!v.proposto}, v.campi))}),
       }, 20);
       const j = await r.json();
       if (!r.ok || j.errore) throw new Error(j.errore || 'risposta non valida');
@@ -100,7 +100,7 @@
         if (e.stato === 'registrato') {
           registrati.add(e.uuid);
           stato.registrati.unshift(e);
-          if (e.inventario_richiesto && e.inventario_richiesto !== e.inventario) cambiati.push(e);
+          if (e.nota || (e.inventario_richiesto && e.inventario_richiesto !== e.inventario)) cambiati.push(e);
         } else {
           const v = stato.coda.find(x => x.uuid === e.uuid);
           if (v) v.motivo = e.motivo;
@@ -114,7 +114,8 @@
       if (registrati.size) messaggio(registrati.size === 1 ? 'Registrato nel catalogo del Mac: <strong>1</strong> libro.'
         : `Registrati nel catalogo del Mac: <strong>${registrati.size}</strong> libri.`);
       for (const e of cambiati) {
-        messaggio(`<strong>Correggi l'etichetta</strong> di «${esc(e.titolo)}»: il numero ${esc(e.inventario_richiesto)} ` +
+        if (e.nota) messaggio(`«${esc(e.titolo)}»: ${esc(e.nota)}`, 'attenzione', 0);
+        else messaggio(`<strong>Correggi l'etichetta</strong> di «${esc(e.titolo)}»: il numero ${esc(e.inventario_richiesto)} ` +
           `era già stato usato, il libro ha ricevuto il numero <strong>${esc(e.inventario)}</strong>.`, 'attenzione', 0);
       }
       if (!silenzioso && !registrati.size) messaggio('Copia del catalogo aggiornata dal Mac.');
@@ -180,10 +181,12 @@
   // ---------------------------------------------------------------- nuovo acquisto
   const scheda = $('scheda');
   let confermaDoppione = null;
+  let propostoCorrente = null;     // numero proposto dall'app per il libro nel modulo
 
   function aggiornaInventarioProposto() {
     if (scheda.elements.uuid.value) return;   // in modifica il numero non si tocca
-    scheda.elements.Inventario.value = Regole.prossimoInventario(tuttiILibri());
+    propostoCorrente = Regole.prossimoInventario(tuttiILibri());
+    scheda.elements.Inventario.value = propostoCorrente;
   }
 
   function svuota(tieni) {
@@ -324,8 +327,10 @@
     const uuid = scheda.elements.uuid.value;
     const errori = [], avvisi = [];
     if (!campi.Titolo) errori.push('Il titolo è obbligatorio.');
-    if (!campi.Inventario) errori.push('Il numero di inventario è obbligatorio.');
-    const usato = tuttiILibri().find(l => l !== (stato.coda.find(v => v.uuid === uuid) || {}).campi &&
+    if (!campi.Inventario) avvisi.push('Nessun numero di inventario: il libro si salva lo stesso e lo completi dopo dal Mac.');
+    else if (!/^\d+[A-Za-z]?-\d{4}( \/ \d+[A-Za-z]?-\d{4})*$/.test(campi.Inventario))
+      avvisi.push(`Il numero «${esc(campi.Inventario)}» non ha la forma abituale «progressivo-anno» (per esempio 2038-2026).`);
+    const usato = campi.Inventario && tuttiILibri().find(l => l !== (stato.coda.find(v => v.uuid === uuid) || {}).campi &&
       (l.Inventario || '').trim() === campi.Inventario);
     if (usato) errori.push(`L'inventario ${esc(campi.Inventario)} è già usato da «${esc(usato.Titolo)}».`);
     if (campi.ISBN) {
@@ -344,13 +349,17 @@
     }
     if (uuid) {
       const v = stato.coda.find(x => x.uuid === uuid);
-      if (v) { v.campi = campi; delete v.motivo; }
+      if (v) {
+        v.proposto = !!v.proposto && v.campi.Inventario === campi.Inventario;
+        v.campi = campi; delete v.motivo;
+      }
     } else {
+      // «proposto»: il numero è quello suggerito dall'app, quindi il Mac può cambiarlo se nel frattempo è stato usato
       stato.coda.push({uuid: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), campi,
-        creato: new Date().toISOString()});
+        proposto: !!campi.Inventario && campi.Inventario === propostoCorrente, creato: new Date().toISOString()});
     }
     await salvaStato();
-    messaggio(`Salvato «${esc(campi.Titolo)}», inv. <strong>${esc(campi.Inventario)}</strong>, posizione ` +
+    messaggio(`Salvato «${esc(campi.Titolo)}», inv. <strong>${esc(campi.Inventario || 'da assegnare')}</strong>, posizione ` +
       `${esc(campi.Posizione || '—')}. Verrà registrato nel catalogo alla prossima sincronizzazione con il Mac.`);
     svuota(campi);
     mostraStato(); disegnaLista(); disegnaCoda();
@@ -375,7 +384,7 @@
     $('coda').innerHTML = stato.coda.length ? stato.coda.map(v => `
       <li>
         <div class="riga1"><strong>${esc(v.campi.Titolo)}</strong></div>
-        <div class="riga2">${esc(v.campi.Autore || '')} · posizione <strong>${esc(v.campi.Posizione || '—')}</strong> · inv. ${esc(v.campi.Inventario)}</div>
+        <div class="riga2">${esc(v.campi.Autore || '')} · posizione <strong>${esc(v.campi.Posizione || '—')}</strong> · inv. ${esc(v.campi.Inventario || 'da assegnare')}</div>
         ${v.motivo ? `<div class="riga2 rosso">Il Mac non l'ha registrato: ${esc(v.motivo)}</div>` : ''}
         <div class="azioni-voce">
           <button class="bottone" data-modifica="${esc(v.uuid)}">Modifica</button>
@@ -385,8 +394,8 @@
     const recenti = stato.registrati.slice(0, 10);
     $('registrati').innerHTML = recenti.length ? '<h2>Registrati di recente</h2><ul class="lista">' + recenti.map(e => `
       <li><div class="riga1">${esc(e.titolo)}</div>
-      <div class="riga2">inv. <strong>${esc(e.inventario)}</strong>${e.inventario_richiesto && e.inventario_richiesto !== e.inventario
-        ? ` <span class="rosso">(numero cambiato: era ${esc(e.inventario_richiesto)})</span>` : ''} · ${esc(data(e.registrato_il))}</div></li>`).join('') + '</ul>' : '';
+      <div class="riga2">inv. <strong>${esc(e.inventario || 'da assegnare')}</strong>${e.inventario_richiesto && e.inventario_richiesto !== e.inventario
+        ? ` <span class="rosso">(${e.inventario ? 'numero cambiato' : 'numero già usato'}: era ${esc(e.inventario_richiesto)})</span>` : ''} · ${esc(data(e.registrato_il))}</div></li>`).join('') + '</ul>' : '';
   }
   $('coda').addEventListener('click', async e => {
     const m = e.target.dataset.modifica, d = e.target.dataset.elimina;

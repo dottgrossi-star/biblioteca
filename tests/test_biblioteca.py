@@ -207,6 +207,15 @@ def test_doppione_chiede_conferma(client, dati):
     assert len(C.leggi_libri(dati / "catalogo.xlsx")) == n + 1
 
 
+def test_inventario_facoltativo(client, dati):
+    r = client.post("/nuovo", data={"Titolo": "SENZA NUMERO", "Inventario": "", "Posizione": "A1"})
+    assert r.status_code == 200 and "Nessun numero di inventario" in r.get_data(as_text=True)
+    r = client.post("/nuovo", data={"Titolo": "SENZA NUMERO", "Inventario": "", "Posizione": "A1", "conferma": "1"})
+    assert r.status_code == 302
+    assert any(l["Titolo"] == "SENZA NUMERO" and not l["Inventario"] for l in C.leggi_libri(dati / "catalogo.xlsx"))
+    assert "SENZA NUMERO" in client.get("/controlli").get_data(as_text=True)
+
+
 def test_inventario_gia_usato_e_un_errore(client):
     r = client.post("/nuovo", data={"Titolo": "X", "Inventario": "2003-2022", "Posizione": "A1", "conferma": "1"})
     assert "è già usato" in r.get_data(as_text=True)
@@ -277,16 +286,22 @@ def test_sincronizzazione_registra_una_volta_sola(client, dati):
 
 def test_sincronizzazione_numero_gia_usato(client, dati):
     r = client.post("/app/sincronizza", json={"libri": [
-        {"uuid": "a", "Titolo": "PRIMO", "Inventario": "2003-2022"},        # già usato sul Mac
-        {"uuid": "b", "Titolo": "SECONDO", "Inventario": "2038-2026"},
+        {"uuid": "a", "Titolo": "PRIMO", "Inventario": "2003-2022", "proposto": True},   # proposto dall'app, già usato
+        {"uuid": "b", "Titolo": "SECONDO", "Inventario": "2038-2026", "proposto": True},
         {"uuid": "c", "Titolo": "", "Inventario": "2039-2026"},
+        {"uuid": "d", "Titolo": "QUARTO", "Inventario": "2037-2024"},                    # scritto a mano, già usato
+        {"uuid": "e", "Titolo": "QUINTO", "Inventario": ""},                             # lasciato vuoto
     ]}).get_json()
     e = {x["uuid"]: x for x in r["esiti"]}
-    assert e["a"]["inventario"] != "2003-2022" and e["a"]["inventario_richiesto"] == "2003-2022"
+    assert e["a"]["inventario"] == "2039-2026" and e["a"]["inventario_richiesto"] == "2003-2022"
     assert e["b"]["inventario"] == "2038-2026"
     assert e["c"]["stato"] == "rifiutato"
-    inventari = [l["Inventario"] for l in C.leggi_libri(dati / "catalogo.xlsx")]
+    assert e["d"]["stato"] == "registrato" and e["d"]["inventario"] is None and "scritto a mano" in e["d"]["nota"]
+    assert e["e"]["stato"] == "registrato" and e["e"]["inventario"] is None
+    libri = C.leggi_libri(dati / "catalogo.xlsx")
+    inventari = [l["Inventario"] for l in libri if l["Inventario"]]
     assert len(inventari) == len(set(inventari))
+    assert {l["Titolo"] for l in libri if not l["Inventario"]} >= {"QUARTO", "QUINTO"}
     assert len(os.listdir(dati / "copie")) == 1     # un solo salvataggio per tutto l'invio
 
 
@@ -303,3 +318,33 @@ def test_certificati(tmp_path):
     cert, chiave = rete.prepara_certificati(str(tmp_path))
     assert os.path.exists(cert) and os.path.exists(chiave)
     assert rete.impronta_ca(str(tmp_path))
+
+
+# ---------------------------------------------------------------- controlli
+
+def _l(inv, titolo="X", data=None, isbn=None, posizione="A1"):
+    return dict(C.libro_vuoto(), Inventario=inv, Titolo=titolo, Data=data, ISBN=isbn, Posizione=posizione)
+
+
+def test_anomalie():
+    from biblio import controlli as K
+    libri = [_l(f"{n}-2022") for n in range(1, 8)] + [
+        _l("8-2002", "ANNO SBAGLIATO"), _l("9-2022"), _l("9-2022", "DOPPIO"), _l("-2012", "SENZA"),
+        _l("10-22", "DUE CIFRE"), _l("11-2022 / 41-2023", "DUE COPIE", posizione="B1 / C2"),
+        _l("12-2022", "FUTURO", data="2024"), _l("13-2022", "ISBN", isbn="978-88-06-19205"), _l("40-2023")]
+    t = K.anomalie(libri)
+    assert [v["titolo"] for v in t["anno"]] == ["ANNO SBAGLIATO"]
+    assert {v["titolo"] for v in t["ripetuto"]} >= {"X", "DOPPIO"}
+    assert [v["titolo"] for v in t["senza_numero"]] == ["SENZA"]
+    assert [v["titolo"] for v in t["formato"]] == ["DUE CIFRE"]
+    assert [v["titolo"] for v in t["due_copie"]] == ["DUE COPIE"]
+    assert [v["titolo"] for v in t["pubblicazione"]] == ["FUTURO"]
+    assert "9788806192051" in t["isbn"][0]["dettaglio"]
+    assert t["mancanti"][0]["dettaglio"].startswith("dal 14 al 39")
+
+
+def test_pagina_ed_excel_dei_controlli(client):
+    assert client.get("/controlli").status_code == 200
+    r = client.get("/controlli.xlsx")
+    wb = openpyxl.load_workbook(io.BytesIO(r.data))
+    assert wb.sheetnames == ["Da controllare", "Spiegazioni"]

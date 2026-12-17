@@ -21,8 +21,9 @@ e da lì in avanti lavora su quella copia (scaricabile da *Impostazioni → Scar
 - **Catalogo**: ricerca immediata per autore, titolo, editore, ISBN, inventario, note; filtro per
   posizione; clic su un libro per correggerlo o eliminarlo.
 - **Nuovo acquisto**, nello stesso formato delle voci esistenti:
-  - **numero di inventario proposto da solo**: il progressivo successivo più l'anno
-    (dopo `2037-2024` viene `2038-2026`);
+  - **numero di inventario proposto da solo**: il progressivo successivo più l'anno di registrazione
+    (dopo `2037-2024` viene `2038-2026`). Si può scrivere un altro numero, oppure lasciarlo vuoto e
+    completarlo dopo (i libri senza numero si ritrovano in *Controlli*);
   - ordinamento per autore e titolo come nel foglio: il nuovo libro viene inserito al suo posto,
     le righe esistenti non si spostano;
   - colonne *N. voci con stesso titolo*, *Tipo relazione*, *Altre voci collegate* e il foglio
@@ -31,7 +32,16 @@ e da lì in avanti lavora su quella copia (scaricabile da *Impostazioni → Scar
     numero di inventario è già usato;
   - «Salva e inserisci un altro» tiene la stessa posizione e lingua, per inserire di seguito
     i libri di uno stesso scaffale.
+- **Controlli**: elenco di quello che non torna nel catalogo (numeri di inventario ripetuti o fuori
+  sequenza, libri senza numero, ISBN incompleti, copie doppie nella stessa riga, numeri mancanti), con
+  il collegamento per correggere e il pulsante per scaricarlo in Excel e usarlo davanti agli scaffali.
 - **Copia di sicurezza** del file prima di ogni modifica (le ultime 60, in *Impostazioni*).
+
+## Il numero di inventario
+
+È «progressivo-anno»: il progressivo non ricomincia mai (nel 2012 è stato inventariato il fondo
+esistente, numeri 2–1045; gli acquisti successivi proseguono da 1756), l'anno è quello in cui il libro è
+stato registrato in biblioteca. Non è lo scaffale (colonna *Posizione*) né l'anno di pubblicazione.
 
 ## Inserimento automatico
 
@@ -74,8 +84,9 @@ sul dispositivo una copia del catalogo e funziona **anche senza il Mac**:
   l'app riceve la copia aggiornata del catalogo.
 
 Se nel frattempo il numero di inventario scelto sul dispositivo è stato usato da un altro libro (inserito
-sul Mac o da un altro dispositivo), il libro riceve il primo numero libero e l'app avvisa di correggere
-l'etichetta. Un libro inviato due volte (per esempio se la risposta del Mac si è persa) viene registrato
+sul Mac o da un altro dispositivo): se era il numero proposto dall'app, il libro riceve il primo numero
+libero e l'app avvisa di correggere l'etichetta; se era stato scritto a mano, il libro viene registrato
+senza numero, da assegnare dal Mac. Un libro salvato senza numero resta senza numero. Un libro inviato due volte (per esempio se la risposta del Mac si è persa) viene registrato
 una volta sola. La foto del frontespizio funziona solo collegati al Mac, dove resta la chiave API.
 
 **Configurazione, una volta per dispositivo:** con il programma aperto sul Mac, dal dispositivo collegato

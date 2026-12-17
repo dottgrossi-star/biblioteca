@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titolo %}Controlli – Biblioteca{% endblock %}
+{% block contenuto %}
+<div class="intestazione">
+  <h1>Controlli sul catalogo</h1>
+  <a class="bottone primario" href="{{ url_for('controlli_excel') }}">Scarica l'elenco in Excel</a>
+</div>
+<p class="nota">Il numero di inventario è <strong>«progressivo-anno»</strong>: il progressivo non ricomincia mai
+  (dopo 2037-2024 viene 2038-…), l'anno è quello in cui il libro è stato registrato in biblioteca. Lo scaffale è la
+  colonna Posizione. Qui sotto quello che non torna con questa regola, e altri dati da verificare sui volumi.
+  Tocca un titolo per correggerlo: l'elenco si aggiorna da solo.</p>
+
+{% if not trovate %}
+  <div class="avviso ok">Nessuna anomalia trovata nei {{ n }} libri.</div>
+{% endif %}
+
+<div class="controlli">
+{% for chiave, titolo, spiegazione in categorie if chiave in trovate %}
+  <section class="riquadro" id="{{ chiave }}">
+    <h2>{{ titolo }} <span class="conteggio-cat">({{ trovate[chiave]|length }})</span></h2>
+    <p class="nota">{{ spiegazione }}</p>
+    <table class="catalogo">
+      <thead><tr>
+        {% if chiave != 'mancanti' %}<th>Inventario</th><th>Posizione</th><th>Titolo</th><th>Autore</th>{% endif %}
+        <th>Cosa controllare</th></tr></thead>
+      <tbody>
+      {% for v in trovate[chiave] %}
+        <tr>
+          {% if chiave != 'mancanti' %}
+          <td class="nowrap">{{ v.inventario }}</td><td>{{ v.posizione }}</td>
+          <td><a href="{{ url_for('libro', indice=v.indice) }}">{{ v.titolo }}</a></td><td>{{ v.autore }}</td>
+          {% endif %}
+          <td>{{ v.dettaglio }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endfor %}
+</div>
+{% endblock %}

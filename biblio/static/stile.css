@@ -81,3 +81,7 @@ code { background: #f2eee7; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .linguette a { padding: 6px 12px; border-radius: 6px; text-decoration: none; color: var(--tenue); border: 1px solid var(--linea); background: #fff; }
 .linguette a.attiva { background: var(--accento-chiaro); color: var(--accento); border-color: var(--accento-chiaro); }
 .riquadro ol, .riquadro ul { padding-left: 22px; } .riquadro li { margin: 6px 0; }
+.largo-nota { grid-column: 1 / -1; margin: -6px 0 0; font-size: 13px; }
+.controlli h2 { margin-top: 0; }
+.controlli table.catalogo { margin-top: 8px; }
+.controlli .conteggio-cat { color: var(--tenue); font-weight: 400; }

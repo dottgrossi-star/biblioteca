@@ -1,13 +1,16 @@
 """Biblioteca: catalogo dei libri tenuto nel file Excel di sempre, con inserimento dei nuovi acquisti
 da codice a barre, da ISBN o da foto."""
+import io
 import json
 import os
+import re
 import tempfile
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    send_file, url_for)
 
 from . import catalogo as C
+from . import controlli as K
 from . import foto as F
 from . import ricerca_isbn as R
 from . import rete
@@ -17,7 +20,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
 CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
-VERSIONE_APP = "2"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+VERSIONE_APP = "3"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
 FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
@@ -78,7 +81,7 @@ def create_app(cartella_dati=None):
             errori, avvisi = _controlli(libri, libro, None)
             if not errori and (not avvisi or request.form.get("conferma")):
                 pos = cat.aggiungi(libro)
-                flash(f"Salvato «{libro['Titolo']}»: inventario {libro['Inventario']}, posizione {libro['Posizione'] or '—'}.")
+                flash(f"Salvato «{libro['Titolo']}»: inventario {libro['Inventario'] or 'da assegnare'}, posizione {libro['Posizione'] or '—'}.")
                 if request.form.get("poi") == "altro":
                     # per inserire un gruppo di acquisti: stessa posizione e lingua
                     return redirect(url_for("nuovo", Posizione=libro["Posizione"] or "",
@@ -171,6 +174,24 @@ def create_app(cartella_dati=None):
             except R.IsbnNonValido:
                 pass
         return jsonify(ok=True, campi=campi, fonte=fonte, doppioni=_descrivi_doppioni(libri, campi))
+
+    # ------------------------------------------------------------ controlli
+
+    @app.route("/controlli")
+    def controlli():
+        libri = cat.libri()
+        return render_template("controlli.html", trovate=K.anomalie(libri), categorie=K.CATEGORIE, n=len(libri))
+
+    @app.route("/controlli.xlsx")
+    def controlli_excel():
+        fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+        os.close(fd)
+        K.esporta_excel(cat.libri(), tmp)
+        with open(tmp, "rb") as f:
+            contenuto = io.BytesIO(f.read())
+        os.remove(tmp)
+        return send_file(contenuto, as_attachment=True, download_name="controlli_catalogo.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     # ------------------------------------------------------------ app per iPad e telefoni
 
@@ -321,7 +342,11 @@ def _controlli(libri, libro, indice):
     if not libro.get("Titolo"):
         errori.append("Il titolo è obbligatorio.")
     if not libro.get("Inventario"):
-        errori.append("Il numero di inventario è obbligatorio.")
+        avvisi.append("Nessun numero di inventario: il libro si salva lo stesso e lo ritrovi in «Controlli → "
+                      "Senza numero di inventario» per completarlo dopo.")
+    elif not re.fullmatch(r"\d+[A-Za-z]?-\d{4}( / \d+[A-Za-z]?-\d{4})*", libro["Inventario"]):
+        avvisi.append(f"Il numero di inventario «{libro['Inventario']}» non ha la forma abituale "
+                      "«progressivo-anno» (per esempio 2038-2026).")
     if not libro.get("Posizione"):
         avvisi.append("Manca la posizione sullo scaffale.")
     usato = C.inventario_gia_usato(libri, libro.get("Inventario"), indice)

@@ -3,9 +3,13 @@
 Ogni libro inserito nell'app ha un codice unico (uuid): se arriva due volte (per esempio perché la
 risposta del Mac si è persa) viene registrato una volta sola. Il registro sta in dati/app_registrati.json.
 
-Il numero di inventario scelto nell'app si conserva; se nel frattempo è stato usato da un altro libro
-(per esempio inserito sul Mac o da un altro telefono) il libro riceve il primo numero libero e l'app
-lo segnala, perché va corretto anche sull'etichetta del volume.
+Il numero di inventario scelto nell'app si conserva. Se nel frattempo è stato usato da un altro libro
+(per esempio inserito sul Mac o da un altro telefono):
+- se era il numero proposto dall'app, il libro riceve il primo numero libero e l'app lo segnala, perché
+  va corretto anche sull'etichetta del volume;
+- se era stato scritto a mano, il numero non si cambia da solo: il libro viene registrato senza numero
+  e l'app avvisa di assegnarlo dal Mac.
+Un libro arrivato senza numero resta senza numero (lo si completa dal Mac, vedi «Controlli»).
 """
 import datetime as dt
 import json
@@ -64,24 +68,32 @@ def registra(cat, cartella_dati, voci):
             if not libro.get("Titolo"):
                 esiti[uuid] = {"uuid": uuid, "stato": "rifiutato", "motivo": "manca il titolo"}
                 continue
-            da_registrare.append((uuid, libro, libro.get("Inventario")))
+            da_registrare.append((uuid, libro, libro.get("Inventario"), bool(v.get("proposto"))))
         # prima si riservano i numeri richiesti ancora liberi, poi si rinumerano solo i conflitti
-        conflitti = []
-        for uuid, libro, richiesto in da_registrare:
-            if richiesto and richiesto not in usati:
+        conflitti, note = [], {}
+        for uuid, libro, richiesto, proposto in da_registrare:
+            if not richiesto:
+                continue
+            if richiesto not in usati:
                 usati.add(richiesto)
-            else:
+            elif proposto:
                 conflitti.append(libro)
-        riferimento = libri + [l for _, l, _ in da_registrare]
+            else:
+                libro["Inventario"] = None
+                note[uuid] = (f"il numero {richiesto}, scritto a mano, era già usato da un altro libro: il libro è "
+                              "stato registrato senza numero, assegnalo dal Mac (Controlli → Senza numero di inventario).")
+        riferimento = libri + [l for _, l, _, _ in da_registrare]
         for libro in conflitti:
             libro["Inventario"] = C.prossimo_inventario(riferimento)
             riferimento.append(dict(libro))
         ora = dt.datetime.now().isoformat(timespec="seconds")
-        for uuid, libro, richiesto in da_registrare:
+        for uuid, libro, richiesto, _ in da_registrare:
             registro[uuid] = {"titolo": libro["Titolo"], "inventario": libro["Inventario"],
                               "inventario_richiesto": richiesto, "registrato_il": ora}
+            if uuid in note:
+                registro[uuid]["nota"] = note[uuid]
             esiti[uuid] = dict(registro[uuid], uuid=uuid, stato="registrato")
         if da_registrare:
-            cat.aggiungi_molti([l for _, l, _ in da_registrare], "app")
+            cat.aggiungi_molti([l for _, l, _, _ in da_registrare], "app")
             _scrivi_registro(cartella_dati, registro)
         return list(esiti.values())

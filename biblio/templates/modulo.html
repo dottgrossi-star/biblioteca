@@ -79,6 +79,8 @@
     {{ campo('Serie') }}
     {{ campo('Posizione', 'importante') }}
     {{ campo('Inventario', 'importante') }}
+    {% if nuovo %}<p class="nota largo-nota">Il numero di inventario è proposto dal programma (il progressivo successivo e
+      l'anno in corso): puoi scriverne un altro o lasciarlo vuoto e completarlo dopo.</p>{% endif %}
     {{ campo('Dispnbl') }}
     {{ campo('Note 1', 'largo') }}
     {{ campo('Note 2', 'largo') }}
