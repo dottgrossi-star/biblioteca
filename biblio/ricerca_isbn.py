@@ -1,6 +1,7 @@
 """Dal codice a barre (ISBN) ai dati del libro, scritti come nel catalogo.
 
-Fonti, in ordine: Google Books, poi Open Library per completare i campi mancanti.
+Fonti, in ordine: il catalogo delle biblioteche italiane (SBN), che conosce quasi tutti i libri
+pubblicati in Italia, poi Google Books e Open Library per completare i campi mancanti.
 Serve la connessione a internet; senza, si compila il modulo a mano.
 """
 import json
@@ -15,7 +16,9 @@ from . import catalogo as C
 TIMEOUT = 8
 LINGUE = {"it": "Italiano", "ita": "Italiano", "en": "English", "eng": "English",
           "fr": "Français", "fre": "Français", "fra": "Français", "es": "Espanol", "spa": "Espanol",
-          "de": "Deutsch", "ger": "Deutsch", "deu": "Deutsch"}
+          "de": "Deutsch", "ger": "Deutsch", "deu": "Deutsch",
+          "italiano": "Italiano", "inglese": "English", "francese": "Français", "spagnolo": "Espanol",
+          "tedesco": "Deutsch"}
 PARTICELLE = {"de", "di", "da", "del", "della", "dei", "van", "von", "der", "le", "la", "du", "des", "lo"}
 
 
@@ -113,27 +116,161 @@ def _nucleo_editore(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _stesso_editore(nucleo, nucleo_esistente, parole_citta):
+    """«Cortina» e «Raffaello Cortina ed. Milano», «Bollati Boringhieri» e «Boringhieri Ed. Torino»,
+    «Franco Angeli» e «FrancoAngeli ed. Milano» sono lo stesso editore.
+    2 = il nome comincia allo stesso modo, 1 = corrisponde in modo meno diretto, 0 = editore diverso."""
+    ne = nucleo_esistente
+    if ne.startswith(nucleo) or (len(ne) >= 4 and nucleo.startswith(ne)):
+        return 2
+    if len(nucleo.replace(" ", "")) < 4 or not ne:
+        return 0
+    parole = {p for p in nucleo.split() if len(p) > 1}
+    esistenti = set(ne.split())
+    return int(nucleo.replace(" ", "") in ne.replace(" ", "") or parole <= esistenti
+               or esistenti <= parole | parole_citta)
+
+
 def editore_catalogo(editore, citta, editori_esistenti):
-    """Se l'editore è già nel catalogo si usa la forma già scritta (la più frequente)."""
+    """Se l'editore è già nel catalogo si usa la forma già scritta: prima quella della stessa città,
+    poi quella che comincia allo stesso modo, poi la più frequente."""
     if not editore:
         return None
     nucleo = _nucleo_editore(editore)
     if nucleo:
+        parole_citta = set(C.chiave_ordinamento(citta or "").split())
         conta = Counter(e for e in editori_esistenti if e)
-        candidati = [e for e in conta if _nucleo_editore(e).startswith(nucleo) or
-                     (len(_nucleo_editore(e)) >= 4 and nucleo.startswith(_nucleo_editore(e)))]
+        somiglianza = {e: _stesso_editore(nucleo, _nucleo_editore(e), parole_citta) for e in conta}
+        candidati = [e for e in conta if somiglianza[e]]
         if candidati:
-            return max(candidati, key=lambda e: (conta[e], -len(e)))
+            return max(candidati, key=lambda e: (bool(parole_citta & set(_nucleo_editore(e).split())),
+                                                 somiglianza[e], conta[e], -len(e)))
     editore = re.sub(r"\s+(editore|edizioni|editrice)$", "", editore.strip(), flags=re.I)
     return f"{editore} ed. {citta}" if citta else editore
 
 
 def _anno(data):
-    m = re.search(r"\b(1[5-9]\d\d|20\d\d)\b", data or "")
+    m = re.search(r"(?<!\d)(1[5-9]\d\d|20\d\d)(?!\d)", data or "")
     return m.group(1) if m else None
 
 
 # ---------------------------------------------------------------- fonti
+
+SBN = "https://opac.sbn.it/opacmobilegw/"
+
+
+RUOLI_SBN = ("autore", "curatore", "traduttore")
+
+
+def _ruoli_sbn(nomi):
+    """«[Traduttore]  Ferraresi, Silvio» o «Pezzoni, Franca, curatore e traduttore» → {ruolo: [nomi]}."""
+    ruoli = {r: [] for r in RUOLI_SBN}
+    for n in nomi or []:
+        n = re.sub(r"\s*<[^>]*>", "", n or "").strip()
+        m = re.match(r"\[([^\]]+)\]\s*(.+)", n)
+        if m:
+            nome, funzioni = m.group(2).strip(), m.group(1).lower()
+        else:
+            parti = [x.strip() for x in n.split(",")]
+            if len(parti) > 2 and parti[-1][:1].islower():
+                nome, funzioni = ", ".join(parti[:-1]), parti[-1].lower()
+            else:
+                continue                                    # nome senza ruolo: non si sa chi sia
+        funzioni = set(re.split(r"\s*(?:,|\be\b)\s*", funzioni))     # «[Autore dell'introduzione]» non è l'autore
+        for r in RUOLI_SBN:
+            if r in funzioni and nome not in ruoli[r]:
+                ruoli[r].append(nome)
+    return ruoli
+
+
+def _persone(testo):
+    """«Enzo Morpurgo e Valeria Egidi» → ["Enzo Morpurgo", "Valeria Egidi"]."""
+    testo = re.sub(r"\\?et al\.?!?|\.\.\.|[\[\]\\!]|\b(?:dott|dr|prof|prof\.ssa|dott\.ssa)\.?\s", " ", testo or "")
+    persone = []
+    for p in re.split(r"\s*(?:,|;|\be\b|\band\b|&)\s*", testo):
+        p = p.strip(" .")
+        if p[:1].isupper() and p not in persone:              # «Trad. di vari» non è un nome
+            persone.append(p)
+    return persone
+
+
+TRADUZIONE = re.compile(r"\s*trad(?:uzione|\.)?\s*(?:italiana\s*)?(?:di|del|della|dei|a cura di|:)?\s+(.+)", re.I)
+
+
+def _responsabilita_sbn(titolo):
+    """Dalla parte dopo « / » del titolo: autori, curatori e traduttori scritti per esteso."""
+    ruoli = {r: [] for r in RUOLI_SBN}
+    if " / " not in titolo:
+        return ruoli
+    for i, parte in enumerate(re.split(r"\s*;\s*", titolo.split(" / ", 1)[1])):
+        parte = parte.strip(" []")
+        if m := TRADUZIONE.match(parte):
+            ruoli["traduttore"] += [p for p in _persone(m.group(1)) if p not in ruoli["traduttore"]]
+        elif i == 0 and (m := re.match(r"a cura di\s+(.+)", parte, re.I)):
+            ruoli["curatore"] += _persone(m.group(1))
+        elif i == 0 and parte[:1].isupper() and not re.search(r"\b(di|del|della)\b", parte):
+            ruoli["autore"] += _persone(parte)
+    return ruoli
+
+
+def _isbn10(isbn13):
+    if not isbn13.startswith("978"):
+        return None
+    corpo = isbn13[3:12]
+    resto = (11 - sum((10 - i) * int(x) for i, x in enumerate(corpo)) % 11) % 11
+    return corpo + ("X" if resto == 10 else str(resto))
+
+
+def da_sbn(isbn):
+    """Catalogo del Servizio Bibliotecario Nazionale (OPAC SBN)."""
+    schede = []
+    # i libri catalogati prima del 2007 spesso sono registrati solo con l'ISBN di 10 cifre
+    for codice in (isbn, _isbn10(isbn)):
+        if not codice:
+            continue
+        ricerca = _get_json(SBN + "search.json?" + urllib.parse.urlencode({"isbn": codice}))
+        schede = [r for r in ricerca.get("briefRecords") or [] if r.get("codiceIdentificativo")]
+        if schede:
+            break
+    if not schede:
+        return None
+    try:
+        v = _get_json(SBN + "full.json?" + urllib.parse.urlencode({"bid": schede[0]["codiceIdentificativo"]}))
+    except Exception:
+        v = schede[0]
+    titolo_intero = re.sub(r"[*\x88\x89]", "", v.get("titolo") or "")
+    titolo = re.split(r"\s+/\s*", titolo_intero, maxsplit=1)[0].strip()
+    titolo, _, sottotitolo = (x.strip() for x in titolo.partition(" : "))
+    # «Milano : Cortina, 2026», «Milano ; Udine : Mimesis, 2019»: la prima città e il primo editore
+    m = re.match(r"\s*([^:]*?)\s*:\s*([^;]+)", v.get("pubblicazione") or "")
+    citta, editore = (m.group(1).split(";")[0], m.group(2)) if m else ("", "")
+    editore = re.sub(r",?\s*[\[\\]?(c\s*)?\d{4}.*$", "", editore).strip(" ,.[]\\") or None
+    citta = citta.strip(" []\\!") or None
+    pagine = re.findall(r"(\d+)\s*p\b", v.get("descrizioneFisica") or "")
+    # chi ha fatto cosa: prima l'elenco dei nomi con il ruolo, poi la riga del titolo, poi le note
+    ruoli = _ruoli_sbn(v.get("nomi"))
+    dal_titolo = _responsabilita_sbn(titolo_intero)
+    autori = ruoli["autore"] or ([v["autorePrincipale"]] if v.get("autorePrincipale") else dal_titolo["autore"])
+    curatori = ruoli["curatore"] or dal_titolo["curatore"]
+    traduttori = ruoli["traduttore"] or dal_titolo["traduttore"]
+    for nota in v.get("note") or []:
+        if not traduttori and (m := TRADUZIONE.match(nota)):
+            traduttori = _persone(m.group(1))
+    return {
+        "autori": autori or curatori,
+        "curatela": bool(curatori and not autori),
+        "traduttori": traduttori,
+        "titolo": titolo or None,
+        "sottotitolo": sottotitolo or None,
+        "editore": editore,
+        "citta": citta,
+        "anno": _anno(v.get("pubblicazione")),
+        "pagine": pagine[-1] if pagine else None,
+        "lingua": (v.get("linguaPubblicazione") or "").lower() or None,
+        "copertina": None,
+        "fonte": "SBN",
+    }
+
 
 def da_google_books(isbn):
     dati = _get_json("https://www.googleapis.com/books/v1/volumes?q=isbn:" + isbn)
@@ -175,7 +312,7 @@ def da_open_library(isbn):
     }
 
 
-FONTI = [da_google_books, da_open_library]
+FONTI = [da_sbn, da_google_books, da_open_library]
 
 
 def unisci(risultati):
@@ -224,4 +361,8 @@ def converti(dati, isbn, editori_esistenti=()):
         "Npag": str(dati["pagine"]) if dati.get("pagine") else None,
         "Lingua": LINGUE.get(lingua, dati.get("lingua") or None),
     }
+    if campi["Autore"] and dati.get("curatela"):
+        campi["Autore"] += " - a cura di"
+    if dati.get("traduttori"):
+        campi["Note 2"] = "Traduzione a cura di " + autore_catalogo(dati["traduttori"])
     return {k: v for k, v in campi.items() if v}

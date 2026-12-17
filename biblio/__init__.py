@@ -20,7 +20,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
 CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
-VERSIONE_APP = "3"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+VERSIONE_APP = "4"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
 FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 

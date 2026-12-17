@@ -107,18 +107,28 @@
   const PAROLE_EDITORE = /\b(editore|editori|edizioni|editrice|ed|casa|s\.?p\.?a|s\.?r\.?l|libri|publishing|publishers|press|verlag)\b/g;
   const nucleoEditore = s => chiaveOrdinamento(s).replace(PAROLE_EDITORE, ' ').replace(/\s+/g, ' ').trim();
 
+  // «Cortina» e «Raffaello Cortina ed. Milano», «Bollati Boringhieri» e «Boringhieri Ed. Torino» sono lo stesso editore
+  function stessoEditore(nucleo, ne, paroleCitta) {
+    if (ne.startsWith(nucleo) || (ne.length >= 4 && nucleo.startsWith(ne))) return 2;
+    if (nucleo.replace(/ /g, '').length < 4 || !ne) return 0;
+    const parole = nucleo.split(' ').filter(p => p.length > 1), esistenti = ne.split(' ');
+    return (ne.replace(/ /g, '').includes(nucleo.replace(/ /g, '')) || parole.every(p => esistenti.includes(p)) ||
+      esistenti.every(p => parole.includes(p) || paroleCitta.includes(p))) ? 1 : 0;
+  }
+
   function editoreCatalogo(editore, citta, esistenti) {
     if (!editore) return null;
     const nucleo = nucleoEditore(editore);
     if (nucleo) {
+      const paroleCitta = chiaveOrdinamento(citta || '').split(' ').filter(Boolean);
       const conta = new Map();
       for (const e of esistenti || []) if (e) conta.set(e, (conta.get(e) || 0) + 1);
+      const punti = e => [nucleoEditore(e).split(' ').some(p => paroleCitta.includes(p)) ? 1 : 0,
+        stessoEditore(nucleo, nucleoEditore(e), paroleCitta), conta.get(e), -e.length];
+      const meglio = (a, b) => { for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
       let migliore = null;
-      for (const [e, n] of conta) {
-        const ne = nucleoEditore(e);
-        if (ne.startsWith(nucleo) || (ne.length >= 4 && nucleo.startsWith(ne))) {
-          if (!migliore || n > conta.get(migliore) || (n === conta.get(migliore) && e.length < migliore.length)) migliore = e;
-        }
+      for (const e of conta.keys()) {
+        if (stessoEditore(nucleo, nucleoEditore(e), paroleCitta) && (!migliore || meglio(punti(e), punti(migliore)))) migliore = e;
       }
       if (migliore) return migliore;
     }

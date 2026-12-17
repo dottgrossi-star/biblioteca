@@ -149,6 +149,87 @@ def test_cerca_unisce_le_fonti(monkeypatch):
     assert info["fonte"] == "Google Books + Open Library"
 
 
+def test_editori_scritti_in_altro_modo():
+    esistenti = (["Raffaello Cortina ed. Milano"] * 5 + ["Renzo Cortina Ed. Pavia", "Cortina Editore",
+                 "Boringhieri Ed. Torino", "FrancoAngeli ed. Milano", "Giulio Einaudi ed. Torino"])
+    assert R.editore_catalogo("Cortina", "Milano", esistenti) == "Raffaello Cortina ed. Milano"
+    assert R.editore_catalogo("R. Cortina", "Milano", esistenti) == "Raffaello Cortina ed. Milano"
+    assert R.editore_catalogo("Bollati Boringhieri", "Torino", esistenti) == "Boringhieri Ed. Torino"
+    assert R.editore_catalogo("Angeli", "Milano", esistenti) == "FrancoAngeli ed. Milano"
+    assert R.editore_catalogo("G. Einaudi", "Torino", esistenti) == "Giulio Einaudi ed. Torino"
+
+
+# schede vere dell'OPAC SBN (accorciate)
+SCHEDE_SBN = {
+    "9788832859430": {"codiceIdentificativo": "IT\\ICCU\\VIA\\0672406", "autorePrincipale": "Dehaene, Stanislas",
+                      "titolo": "Il rettangolo di Lascaux : e Homo sapiens inventò la geometria / Stanislas Dehaene ; "
+                                "[traduzione: Silvio Ferraresi]",
+                      "descrizioneFisica": "326 p. : ill. ; 23 cm", "pubblicazione": "Milano : Cortina, 2026",
+                      "nomi": ["[Autore]  Dehaene, Stanislas", "[Traduttore]  Ferraresi, Silvio"],
+                      "note": [], "linguaPubblicazione": "ITALIANO"},
+    "8806113895": {"codiceIdentificativo": "X2", "autorePrincipale": "Caruso, Igor Alexander",
+                   "titolo": "\x88La \x89separazione degli amanti : una fenomenologia della morte / Igor A. Caruso",
+                   "descrizioneFisica": "XVI, 355 p. ; 22 cm", "pubblicazione": "Torino : G. Einaudi, \\1988!",
+                   "nomi": ["[Autore]  Caruso, Igor Alexander"], "note": ["Trad. di Ada Cinato."]},
+    "9788870788136": {"codiceIdentificativo": "X3", "autorePrincipale": None,
+                      "titolo": "Stati caotici della mente : psicosi, disturbi borderline / a cura di Luigi Rinaldi",
+                      "descrizioneFisica": "349 p. ; 22 cm", "pubblicazione": "Milano : R. Cortina, 2003",
+                      "nomi": ["Rinaldi, Luigi <1946- >"], "note": []},
+    "9788857551999": {"codiceIdentificativo": "X4", "autorePrincipale": "Laplanche, Jean",
+                      "titolo": "Sexuale : la sessualità allargata nel senso freudiano / Jean Laplanche ; "
+                                "a cura di Alberto Luchetti",
+                      "descrizioneFisica": "308 p. ; 21 cm", "pubblicazione": "Milano ; Udine : Mimesis, 2019",
+                      "nomi": ["Laplanche, Jean", "Luchetti, Alberto <1954- >"],
+                      "note": ["Traduzione di A. Luchetti"]},
+    "9788832853469": {"codiceIdentificativo": "X5", "autorePrincipale": "Carone, Nicola",
+                      "titolo": "Le famiglie omogenitoriali / Nicola Carone ; prefazione di Roberto Baiocco",
+                      "descrizioneFisica": "275 p.", "pubblicazione": "Milano : Raffaello Cortina, 2021",
+                      "nomi": ["[Autore]  Carone, Nicola",
+                               "[Autore dell'introduzione]  Baiocco, Roberto <1973- >, Autore della prefazione"],
+                      "note": []},
+}
+
+
+def finto_sbn(url):
+    import urllib.parse as up
+    q = dict(up.parse_qsl(up.urlsplit(url).query))
+    if "search.json" in url:
+        v = SCHEDE_SBN.get(q["isbn"])
+        return {"numFound": 1 if v else 0, "briefRecords": [v] if v else []}
+    return next(v for v in SCHEDE_SBN.values() if v["codiceIdentificativo"] == q["bid"])
+
+
+def test_sbn(monkeypatch):
+    monkeypatch.setattr(R, "_get_json", finto_sbn)
+    esistenti = ["Raffaello Cortina ed. Milano", "Giulio Einaudi ed. Torino", "Mimesis"]
+    c = R.converti(R.da_sbn("9788832859430"), "9788832859430", esistenti)
+    assert c == {"Autore": "Dehaene S.", "Titolo": "IL RETTANGOLO DI LASCAUX: E Homo sapiens inventò la geometria",
+                 "Editore": "Raffaello Cortina ed. Milano", "ISBN": "9788832859430", "Data": "2026",
+                 "Npag": "326", "Lingua": "Italiano", "Note 2": "Traduzione a cura di Ferraresi S."}
+    # libro vecchio, registrato in SBN solo con l'ISBN di 10 cifre
+    c = R.converti(R.da_sbn("9788806113896"), "9788806113896", esistenti)
+    assert (c["Autore"], c["Titolo"], c["Editore"], c["Data"], c["Npag"], c["Note 2"]) == (
+        "Caruso I. A.", "LA SEPARAZIONE DEGLI AMANTI: Una fenomenologia della morte", "Giulio Einaudi ed. Torino",
+        "1988", "355", "Traduzione a cura di Cinato A.")
+    c = R.converti(R.da_sbn("9788870788136"), "9788870788136", esistenti)
+    assert c["Autore"] == "Rinaldi L. - a cura di" and c["Editore"] == "Raffaello Cortina ed. Milano"
+    c = R.converti(R.da_sbn("9788857551999"), "9788857551999", esistenti)
+    assert (c["Autore"], c["Editore"], c["Note 2"]) == ("Laplanche J.", "Mimesis", "Traduzione a cura di Luchetti A.")
+    c = R.converti(R.da_sbn("9788832853469"), "9788832853469", esistenti)
+    assert c["Autore"] == "Carone N." and "Note 2" not in c
+    assert R.da_sbn("9780000000002") is None
+
+
+def test_cerca_parte_da_sbn(monkeypatch):
+    def finto(url):
+        if "opac.sbn.it" in url:
+            return finto_sbn(url)
+        raise OSError("Google e Open Library non raggiungibili")
+    monkeypatch.setattr(R, "_get_json", finto)
+    campi, info = R.cerca("9788832859430", ["Raffaello Cortina ed. Milano"])
+    assert campi["Autore"] == "Dehaene S." and info["fonte"] == "SBN"
+
+
 def test_foto_in_campi():
     d = {"autori": ["Thomas H. Ogden"], "curatela": False, "titolo": "Riscoprire la psicoanalisi",
          "sottotitolo": "", "editore": "CIS", "citta": "Milano", "anno": "2009", "isbn": "",

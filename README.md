@@ -53,10 +53,11 @@ stato registrato in biblioteca. Non è lo scaffale (colonna *Posizione*) né l'a
 | **Foto del codice a barre** | iPad o telefono | si scatta la foto del retro del libro; il codice viene letto nel browser |
 | **Foto del libro** (frontespizio, colophon) | chiave API di Anthropic | per libri senza codice a barre o non trovati; vedi sotto |
 
-Con l'ISBN i dati vengono cercati in internet (Google Books, poi Open Library) e scritti nello
-stile del catalogo: autore «Winnicott D. W.», titolo in maiuscolo con il sottotitolo dopo i due
-punti, editore nella forma già usata nel catalogo («Raffaello Cortina ed. Milano»), anno, pagine,
-lingua. **Posizione** e **inventario** restano da decidere a chi inserisce; i campi compilati in
+Con l'ISBN i dati vengono cercati in internet: prima nel catalogo delle biblioteche italiane
+(OPAC SBN), che conosce quasi tutti i libri pubblicati in Italia, poi in Google Books e Open Library.
+Sono scritti nello stile del catalogo: autore «Winnicott D. W.» (o «Rinaldi L. - a cura di»), titolo
+in maiuscolo con il sottotitolo dopo i due punti, editore nella forma già usata nel catalogo
+(«Raffaello Cortina ed. Milano»), anno, pagine, lingua e, se c'è, «Traduzione a cura di …» in Note 2. **Posizione** e **inventario** restano da decidere a chi inserisce; i campi compilati in
 automatico sono evidenziati in verde da controllare prima di salvare.
 
 I libri vecchi senza ISBN e alcune piccole edizioni non si trovano: in quel caso si compila a mano
@@ -77,7 +78,8 @@ sul dispositivo una copia del catalogo e funziona **anche senza il Mac**:
 
 - consultazione e ricerca nel catalogo;
 - inserimento dei nuovi acquisti con foto o inquadratura del codice a barre, oppure con l'ISBN. Se il
-  dispositivo ha internet i dati si compilano da soli (Google Books, Open Library), altrimenti si
+  dispositivo ha internet i dati si compilano da soli (dal Mac anche con il catalogo SBN; senza il Mac
+  solo Google Books e Open Library, perché SBN non risponde direttamente alle app), altrimenti si
   scrivono a mano; numero di inventario proposto e avviso dei possibili doppioni anche offline;
 - i libri inseriti restano in «Da inviare» e vengono **registrati nel catalogo Excel del Mac** appena
   l'app lo raggiunge (stesso Wi-Fi, programma aperto), oppure con «Sincronizza». Nello stesso momento
