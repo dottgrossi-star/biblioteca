@@ -37,6 +37,8 @@ class ErroreAggiornamento(RuntimeError):
 
 
 def _contesto_ssl():
+    if os.environ.get("SSL_CERT_FILE"):               # certificati indicati a mano (reti con proxy)
+        return ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())

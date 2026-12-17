@@ -5,6 +5,7 @@ pubblicati in Italia, poi Google Books e Open Library per completare i campi man
 Serve la connessione a internet; senza, si compila il modulo a mano.
 """
 import json
+import os
 import re
 import ssl
 import urllib.parse
@@ -27,6 +28,8 @@ class IsbnNonValido(ValueError):
 
 
 def _contesto_ssl():
+    if os.environ.get("SSL_CERT_FILE"):               # certificati indicati a mano (reti con proxy)
+        return ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())
