@@ -354,7 +354,20 @@ def create_app(cartella_dati=None):
 
     @app.route("/dispositivi")
     def dispositivi():
-        return render_template("dispositivi.html", impronta=rete.impronta_ca(dati))
+        # aperta sul Mac: le istruzioni vanno seguite sul telefono, che apre questa pagina dal codice QR
+        sul_mac = request.host.split(":")[0] in ("127.0.0.1", "localhost", "::1", "[::1]")
+        indirizzo = qr = None
+        indirizzi = (app.config.get("RETE") or {}).get("http") or []
+        numerici = [i for i in indirizzi if re.match(r"http://\d+\.\d+\.\d+\.\d+:", i)]
+        if sul_mac and (numerici or indirizzi):
+            indirizzo = (numerici or indirizzi)[0] + "dispositivi"     # Android non conosce i nomi «.local»
+            try:
+                import segno
+                qr = segno.make(indirizzo, error="m").svg_inline(scale=6, border=2)
+            except ImportError:
+                qr = None
+        return render_template("dispositivi.html", impronta=rete.impronta_ca(dati), sul_mac=sul_mac,
+                               indirizzo_telefono=indirizzo, qr=qr)
 
     @app.route("/dispositivi/certificato-biblioteca.crt")
     def certificato():

@@ -7,13 +7,31 @@
   quando torni sullo stesso Wi-Fi del Mac, con il programma aperto, i libri inseriti vengono registrati nel catalogo
   e l'app riceve la copia aggiornata.</p>
 
+{% if sul_mac %}
+<section class="riquadro dal-telefono">
+  {% if qr %}<div class="qr">{{ qr|safe }}</div>{% endif %}
+  <div>
+    <h2>Queste istruzioni si seguono sul telefono (o sull'iPad)</h2>
+    <p>Non serve GitHub né altro: il telefono prende tutto da questo Mac. Collega il telefono <strong>allo stesso Wi-Fi
+      del Mac</strong>, tieni aperto il programma e
+      {% if indirizzo_telefono %}
+        {% if qr %}inquadra questo codice con la fotocamera del telefono: si apre questa stessa pagina sul telefono.
+        Se non si apre, {% endif %}scrivi nel browser del telefono (Chrome su Android, Safari su iPhone e iPad):
+        <code class="indirizzo">{{ indirizzo_telefono }}</code>
+      {% else %}
+        apri sul telefono l'indirizzo che compare nella finestra del programma sul Mac, alla riga «Prima volta su un iPad
+        o telefono».
+      {% endif %}</p>
+    <p class="nota">Da lì tocchi i pulsanti qui sotto direttamente sul telefono. Sul Mac non c'è niente da scaricare.</p>
+  </div>
+</section>
+{% endif %}
 {% if not impronta %}
   <div class="avviso attenzione">Il certificato della biblioteca non è ancora stato creato. Avvia il programma sul Mac
     con <strong>«Avvia Biblioteca.command»</strong> (modalità rete), poi riapri questa pagina.</div>
 {% else %}
 <p class="nota">Da fare <strong>una sola volta</strong> per ogni dispositivo, collegato allo stesso Wi-Fi del Mac e con
-  il programma aperto. Conviene aprire questa pagina direttamente dal dispositivo:
-  {% if rete %}{% for i in rete.http %}<code>{{ i }}dispositivi</code>{% if not loop.last %} oppure {% endif %}{% endfor %}{% endif %}</p>
+  il programma aperto.</p>
 
 <nav class="linguette">
   <a href="#ipad" class="attiva" onclick="return scegli('ipad', this)">iPad e iPhone</a>
@@ -24,7 +42,7 @@
   <h2>1. Installa il certificato della biblioteca</h2>
   <p>Serve perché l'app possa funzionare anche senza il Mac (e per la fotocamera dal vivo).</p>
   <ol>
-    <li>Da <strong>Safari</strong> tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
+    <li>Sull'iPad o iPhone, da <strong>Safari</strong>, tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
       e conferma con <em>Consenti</em>.</li>
     <li>Apri <strong>Impostazioni</strong> → in alto compare <em>Profilo scaricato</em> → <strong>Installa</strong>
       (serve il codice del dispositivo).</li>
@@ -46,7 +64,7 @@
 <section class="riquadro" id="sezione-android" hidden>
   <h2>1. Installa il certificato della biblioteca</h2>
   <ol>
-    <li>Da <strong>Chrome</strong> tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
+    <li>Sul telefono, da <strong>Chrome</strong>, tocca: <a class="bottone primario" href="{{ url_for('certificato') }}">Scarica il certificato</a>
       (finisce nei Download).</li>
     <li>Apri <strong>Impostazioni</strong> del telefono e cerca <strong>certificato</strong>; scegli <strong>Certificato CA</strong>
       (di solito in <em>Sicurezza → Altre impostazioni di sicurezza → Installa un certificato</em>; cambia un po' da marca a marca).</li>

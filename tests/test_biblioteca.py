@@ -847,3 +847,14 @@ def test_modello_su_biblioteca_esistente(client, dati):
                                                **{"nome-" + c: c for c in conf.extra}})
     assert cat.configurazione().usa("Inventario")
     assert cat.configurazione().extra == conf.extra
+
+
+def test_pagina_dispositivi_dal_mac_mostra_il_codice_qr(client, dati):
+    client.application.config["RETE"] = {"http": ["http://mac-studio.local:8100/", "http://192.168.1.20:8100/"],
+                                         "https": []}
+    (dati / "certificati").mkdir()
+    pagina = client.get("/dispositivi").get_data(as_text=True)
+    assert "http://192.168.1.20:8100/dispositivi" in pagina and "<svg" in pagina and "GitHub" in pagina
+    # aperta dal telefono non serve il codice
+    pagina = client.get("/dispositivi", base_url="http://192.168.1.20:8100").get_data(as_text=True)
+    assert "<svg" not in pagina

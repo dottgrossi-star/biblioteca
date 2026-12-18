@@ -136,3 +136,9 @@ table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
 .tabella-colonne .valori { margin-top: 4px; font-size: 13px; }
 .modelli label { display: block; margin: 6px 0; }
 .modelli input { width: auto; margin-right: 6px; }
+
+/* pagina iPad e telefoni aperta sul Mac */
+.dal-telefono { display: flex; gap: 24px; align-items: center; border-color: #c9a79c; background: #fbf3ef; }
+.dal-telefono .qr svg { display: block; width: 190px; height: 190px; background: #fff; }
+.dal-telefono .indirizzo { font-size: 18px; padding: 2px 6px; }
+@media (max-width: 640px) { .dal-telefono { flex-direction: column; align-items: flex-start; } }
