@@ -7,8 +7,22 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  const CAMPI = ['Autore', 'Titolo', 'Editore', 'ISBN', 'Data', 'Npag', 'Lingua', 'Posizione', 'Inventario',
-    'Serie', 'Dispnbl', 'Note 1', 'Note 2'];
+  // campi del modulo quando non c'è ancora la copia del catalogo (le colonne di sempre)
+  const MODULO_BASE = [
+    ['Autore', 'Autore', 'largo'], ['Titolo', 'Titolo', 'largo'], ['Editore', 'Editore', 'largo'], ['ISBN', 'ISBN'],
+    ['Data', 'Anno (Data)'], ['Npag', 'Pagine (Npag)'], ['Lingua', 'Lingua'], ['Serie', 'Serie'],
+    ['Posizione', 'Posizione', 'importante'], ['Inventario', 'Inventario', 'importante'], ['Dispnbl', 'Disponibilità (Dispnbl)'],
+    ['Note 1', 'Note 1 (es. «Op. orig. …»)', 'largo', 'testo_lungo'], ['Note 2', 'Note 2 (es. «Traduzione a cura di …»)', 'largo', 'testo_lungo'],
+  ].map(([c, etichetta, classe, tipo]) => ({c, etichetta, classe: classe || '', tipo: tipo || 'testo', valori: []}));
+  const CON_SUGGERIMENTI = ['Editore', 'Lingua', 'Posizione', 'Serie', 'Dispnbl'];
+  const modulo = () => (stato.copia && stato.copia.modulo) || MODULO_BASE;
+  const CAMPI = () => modulo().map(d => d.c);
+  const usa = c => CAMPI().includes(c);
+  const nomeCampo = c => {
+    const d = ((stato.copia && stato.copia.campi) || []).find(x => x.c === c);
+    return d ? d.nome : ({Data: 'Anno', Npag: 'Pagine', Dispnbl: 'Disponibilità'}[c] || c);
+  };
+  const idLista = c => 'lista-' + c.normalize('NFD').replace(/[^A-Za-z0-9]+/g, '-');
 
   // ---------------------------------------------------------------- archivio sul dispositivo
   const DB = new Promise((ok, ko) => {
@@ -149,6 +163,7 @@
       }
     } finally {
       stato.sincronizzando = false;
+      if (!scheda.elements.uuid.value) costruisciModulo();
       mostraStato(); disegnaBiblioteche(); disegnaLista(); disegnaCoda(); riempiSuggerimenti();
     }
   }
@@ -194,8 +209,7 @@
   $('torna').addEventListener('click', () => vai(vistaPrecedente));
 
   const piega = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const testoLibro = l => piega([l.Autore, l.Titolo, l.Editore, l.ISBN, l.Inventario, l.Serie, l['Note 1'], l['Note 2'], l.Data]
-    .filter(Boolean).join(' '));
+  const testoLibro = l => piega(Object.values(l).filter(Boolean).join(' '));
 
   function disegnaLista() {
     const parole = piega($('cerca').value).split(/\s+/).filter(Boolean);
@@ -209,7 +223,7 @@
       <li data-i="${i}">
         <div class="riga1"><strong>${esc(v.l.Titolo)}</strong>${v.nuovo ? ' <span class="etichetta">da inviare</span>' : ''}</div>
         <div class="riga2">${esc(v.l.Autore || '')}${v.l.Data ? ' · ' + esc(v.l.Data) : ''}</div>
-        <div class="riga2">Posizione <strong>${esc(v.l.Posizione || '—')}</strong> · inv. ${esc(v.l.Inventario || '')}</div>
+        ${rigaPosizione(v.l)}
       </li>`).join('');
     $('lista').onclick = e => {
       const li = e.target.closest('li'); if (!li) return;
@@ -220,30 +234,92 @@
   }
   $('cerca').addEventListener('input', disegnaLista);
 
+  function rigaPosizione(l) {
+    const parti = [];
+    if (usa('Posizione')) parti.push(`${esc(nomeCampo('Posizione'))} <strong>${esc(l.Posizione || '—')}</strong>`);
+    if (usa('Inventario')) parti.push(`inv. ${esc(l.Inventario || 'da assegnare')}`);
+    return parti.length ? `<div class="riga2">${parti.join(' · ')}</div>` : '';
+  }
+
+  function collegamento(v) {
+    v = String(v || '').trim();
+    if (/^(https?|kindle|ibooks|zotero):\/\//i.test(v)) return v;
+    if (/^www\./i.test(v)) return 'https://' + v;
+    if (/^10\.\d{4,}\/\S+$/.test(v)) return 'https://doi.org/' + v;
+    if (v.startsWith('documenti/')) return '/documenti/' + v.slice(10).split('/').map(encodeURIComponent).join('/') +
+      '?biblioteca=' + encodeURIComponent(stato.scelta);
+    return null;
+  }
+
   function apriLibro(l) {
-    const nomi = {Data: 'Anno', Npag: 'Pagine'};
-    const campi = CAMPI.concat(['Tipo relazione', 'Altre voci collegate']).filter(c => l[c]);
-    $('dettaglio').innerHTML = campi.map(c => `<dt>${esc(nomi[c] || c)}</dt><dd>${esc(l[c])}</dd>`).join('');
+    const descr = (stato.copia && stato.copia.campi) || [];
+    const campi = descr.length ? descr.filter(d => d.visibile && d.c !== 'N. voci con stesso titolo')
+      : CAMPI().concat(['Tipo relazione', 'Altre voci collegate']).map(c => ({c, nome: nomeCampo(c), tipo: 'testo'}));
+    $('dettaglio').innerHTML = campi.filter(d => l[d.c]).map(d => {
+      let v = esc(l[d.c]);
+      if (d.tipo === 'valutazione' && /^[1-5]$/.test(l[d.c])) v = '★'.repeat(+l[d.c]) + '☆'.repeat(5 - l[d.c]);
+      const link = d.tipo === 'collegamento' && collegamento(l[d.c]);
+      if (link) v = `<a href="${esc(link)}" target="_blank" rel="noopener">${v}</a>`;
+      return `<dt>${esc(d.nome)}</dt><dd>${v}</dd>`;
+    }).join('');
     vai('libro');
   }
 
   // ---------------------------------------------------------------- nuovo acquisto
   const scheda = $('scheda');
+
+  // il modulo si costruisce con le colonne della biblioteca scelta
+  let firmaModulo = '';
+  function campoHtml(d) {
+    const n = esc(d.c);
+    let input;
+    if (d.tipo === 'testo_lungo') input = `<textarea name="${n}" rows="${['Note 1', 'Note 2'].includes(d.c) ? 2 : 4}"></textarea>`;
+    else if (d.tipo === 'si_no') input = `<select name="${n}"><option value="">—</option><option>sì</option><option>no</option></select>`;
+    else if (d.tipo === 'valutazione') input = `<select name="${n}"><option value="">—</option>` +
+      [1, 2, 3, 4, 5].map(k => `<option value="${k}">${'★'.repeat(k)}${'☆'.repeat(5 - k)}</option>`).join('') + '</select>';
+    else if (d.tipo === 'elenco') input = `<select name="${n}"><option value="">—</option>` +
+      d.valori.map(v => `<option>${esc(v)}</option>`).join('') + '</select>';
+    else if (d.tipo === 'data') input = `<input type="date" name="${n}">`;
+    else if (d.tipo === 'collegamento') input = `<input name="${n}" inputmode="url" autocapitalize="off" placeholder="https://… o DOI">`;
+    else {
+      const num = ['ISBN', 'Data', 'Npag'].includes(d.c) || d.tipo === 'numero';
+      const lista = CON_SUGGERIMENTI.includes(d.c) || (d.tipo === 'testo' && d.c !== 'ISBN' && !['Autore', 'Titolo', 'Inventario', 'Data', 'Npag'].includes(d.c));
+      input = `<input name="${n}"${num ? ' inputmode="numeric"' : ''}${lista ? ` list="${idLista(d.c)}"` : ''}${d.c === 'Titolo' ? ' required' : ''}>`;
+    }
+    let html = `<label class="campo ${esc(d.classe || '')}"><span>${esc(d.etichetta)}</span>${input}</label>`;
+    if (d.c === 'Inventario') html += `<p class="nota largo-nota">Il numero di inventario è proposto dall'app: puoi scriverne un altro o lasciarlo
+          vuoto e completarlo dopo dal Mac.</p>`;
+    return html;
+  }
+  function costruisciModulo() {
+    const firma = JSON.stringify(modulo());
+    if (firma === firmaModulo) return;
+    const prima = {};
+    if (firmaModulo) for (const c of CAMPI()) if (scheda.elements[c]) prima[c] = scheda.elements[c].value;
+    firmaModulo = firma;
+    $('campi-scheda').innerHTML = modulo().map(campoHtml).join('');
+    for (const [c, v] of Object.entries(prima)) if (scheda.elements[c] && v) scheda.elements[c].value = v;
+    $('suggerimenti').innerHTML = modulo().filter(d => scheda.elements[d.c] && scheda.elements[d.c].getAttribute('list'))
+      .map(d => `<datalist id="${idLista(d.c)}"></datalist>`).join('');
+    riempiSuggerimenti();
+  }
   let confermaDoppione = null;
   let propostoCorrente = null;     // numero proposto dall'app per il libro nel modulo
 
   function aggiornaInventarioProposto() {
     if (scheda.elements.uuid.value) return;   // in modifica il numero non si tocca
+    if (!scheda.elements.Inventario) { propostoCorrente = null; return; }
     propostoCorrente = Regole.prossimoInventario(tuttiILibri());
     scheda.elements.Inventario.value = propostoCorrente;
   }
 
   function svuota(tieni) {
+    costruisciModulo();
     scheda.reset();
     scheda.elements.uuid.value = '';
     scheda.querySelectorAll('.compilato').forEach(el => el.classList.remove('compilato'));
     scheda.elements.Lingua.value = (tieni && tieni.Lingua) || 'Italiano';
-    scheda.elements.Posizione.value = (tieni && tieni.Posizione) || '';
+    if (scheda.elements.Posizione) scheda.elements.Posizione.value = (tieni && tieni.Posizione) || '';
     $('annulla-modifica').hidden = true;
     $('salva').textContent = 'Salva';
     $('avvisi-scheda').innerHTML = '';
@@ -255,7 +331,8 @@
 
   function leggiScheda() {
     const campi = {};
-    for (const c of CAMPI) {
+    for (const c of CAMPI()) {
+      if (!scheda.elements[c]) continue;
       const v = (scheda.elements[c].value || '').trim();
       campi[c] = v || null;
     }
@@ -377,7 +454,8 @@
     const uuid = scheda.elements.uuid.value;
     const errori = [], avvisi = [];
     if (!campi.Titolo) errori.push('Il titolo è obbligatorio.');
-    if (!campi.Inventario) avvisi.push('Nessun numero di inventario: il libro si salva lo stesso e lo completi dopo dal Mac.');
+    if (!usa('Inventario')) { /* questa biblioteca non usa i numeri di inventario */ }
+    else if (!campi.Inventario) avvisi.push('Nessun numero di inventario: il libro si salva lo stesso e lo completi dopo dal Mac.');
     else if (!/^\d+[A-Za-z]?-\d{4}( \/ \d+[A-Za-z]?-\d{4})*$/.test(campi.Inventario))
       avvisi.push(`Il numero «${esc(campi.Inventario)}» non ha la forma abituale «progressivo-anno» (per esempio 2038-2026).`);
     const usato = campi.Inventario && tuttiILibri().find(l => l !== (stato.coda.find(v => v.uuid === uuid) || {}).campi &&
@@ -386,7 +464,8 @@
     if (campi.ISBN) {
       for (const p of campi.ISBN.split('/')) { const v = Regole.isbnValido(p); if (v.errore) avvisi.push('ISBN: ' + esc(v.errore)); }
     }
-    if (!campi.Posizione) avvisi.push('Manca la posizione sullo scaffale.');
+    if (usa('Posizione') && !campi.Posizione) avvisi.push(nomeCampo('Posizione') === 'Posizione'
+      ? 'Manca la posizione sullo scaffale.' : `Manca «${esc(nomeCampo('Posizione'))}».`);
     const dopp = doppioniDi(campi, uuid);
     const firma = JSON.stringify(campi);
     if (errori.length || ((avvisi.length || dopp.length) && confermaDoppione !== firma)) {
@@ -401,7 +480,7 @@
       const v = stato.coda.find(x => x.uuid === uuid);
       if (v) {
         v.proposto = !!v.proposto && v.campi.Inventario === campi.Inventario;
-        v.campi = campi; delete v.motivo;
+        v.campi = Object.assign({}, v.campi, campi); delete v.motivo;   // i campi non nel modulo restano
       }
     } else {
       // «proposto»: il numero è quello suggerito dall'app, quindi il Mac può cambiarlo se nel frattempo è stato usato
@@ -410,9 +489,11 @@
         proposto: !!campi.Inventario && campi.Inventario === propostoCorrente, creato: new Date().toISOString()});
     }
     await salvaStato();
-    messaggio(`Salvato «${esc(campi.Titolo)}», inv. <strong>${esc(campi.Inventario || 'da assegnare')}</strong>, posizione ` +
-      `${esc(campi.Posizione || '—')}. Verrà registrato nel catalogo${piuBiblioteche() ? ' «' + esc(nomeBiblioteca(stato.scelta)) + '»' : ''} ` +
-      'alla prossima sincronizzazione con il Mac.');
+    const dettagli = [];
+    if (usa('Inventario')) dettagli.push(`inv. <strong>${esc(campi.Inventario || 'da assegnare')}</strong>`);
+    if (usa('Posizione')) dettagli.push(`${esc(nomeCampo('Posizione').toLowerCase())} ${esc(campi.Posizione || '—')}`);
+    messaggio(`Salvato «${esc(campi.Titolo)}»${dettagli.length ? ', ' + dettagli.join(', ') : ''}. Verrà registrato nel ` +
+      `catalogo${piuBiblioteche() ? ' «' + esc(nomeBiblioteca(stato.scelta)) + '»' : ''} alla prossima sincronizzazione con il Mac.`);
     svuota(campi);
     mostraStato(); disegnaLista(); disegnaCoda();
     if (uuid) vai('coda');
@@ -427,7 +508,7 @@
       mostraStato(); disegnaBiblioteche(); disegnaLista(); riempiSuggerimenti();
     }
     svuota();
-    for (const c of CAMPI) scheda.elements[c].value = v.campi[c] || '';
+    for (const c of CAMPI()) if (scheda.elements[c]) scheda.elements[c].value = v.campi[c] || '';
     scheda.elements.uuid.value = uuid;
     $('annulla-modifica').hidden = false;
     $('salva').textContent = 'Salva le modifiche';
@@ -444,7 +525,7 @@
       <li>
         <div class="riga1"><strong>${esc(v.campi.Titolo)}</strong>${piuBiblioteche() || !nomeBiblioteca(v.biblioteca)
           ? ` <span class="etichetta">${esc(nomeBiblioteca(v.biblioteca) || 'biblioteca tolta dal Mac')}</span>` : ''}</div>
-        <div class="riga2">${esc(v.campi.Autore || '')} · posizione <strong>${esc(v.campi.Posizione || '—')}</strong> · inv. ${esc(v.campi.Inventario || 'da assegnare')}</div>
+        <div class="riga2">${esc(v.campi.Autore || '')}</div>${rigaPosizione(v.campi)}
         ${v.motivo ? `<div class="riga2 rosso">Il Mac non l'ha registrato: ${esc(v.motivo)}</div>` : ''}
         ${sposta(v)}
         <div class="azioni-voce">
@@ -480,12 +561,14 @@
   });
 
   function riempiSuggerimenti() {
-    for (const c of ['Editore', 'Lingua', 'Posizione', 'Serie', 'Dispnbl']) {
+    for (const d of modulo()) {
+      const c = d.c, lista = $(idLista(c));
+      if (!lista) continue;
       const conta = new Map();
       for (const l of tuttiILibri()) if (l[c]) conta.set(l[c], (conta.get(l[c]) || 0) + 1);
       let valori = [...conta.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
       if (c === 'Posizione') valori.sort();
-      $('lista-' + c).innerHTML = valori.map(v => `<option value="${esc(v)}">`).join('');
+      lista.innerHTML = valori.map(v => `<option value="${esc(v)}">`).join('');
     }
   }
 

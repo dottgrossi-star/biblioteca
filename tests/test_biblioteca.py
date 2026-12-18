@@ -675,3 +675,175 @@ def test_sincronizzazione_con_piu_biblioteche(client, dati):
     # l'ISBN cercato dall'app usa la biblioteca indicata (doppioni nella biblioteca giusta)
     client.get("/biblioteca/1")
     assert client.get("/api/isbn?isbn=123&biblioteca=2").get_json()["ok"] is False
+
+
+# ---------------------------------------------------------------- colonne di ciascuna biblioteca
+
+def test_colonne_aggiunte_nel_file_excel(dati):
+    cat = C.Catalogo(str(dati / "catalogo.xlsx"), str(dati / "copie"))
+    prima = cat.libri()
+    assert cat.aggiungi_colonna("Argomento", "testo") == "Argomento"
+    cat.aggiungi_colonna("Valutazione", "valutazione")
+    cat.aggiungi_colonna("Tipo", "elenco", "Libro, Articolo,libro")
+    with pytest.raises(Exception):
+        cat.aggiungi_colonna("autore", "testo")                     # nome già usato
+    with pytest.raises(Exception):
+        cat.aggiungi_colonna("Vuoto", "elenco", "")
+    conf = cat.configurazione()
+    assert conf.extra == ["Argomento", "Valutazione", "Tipo"] and conf.valori("Tipo") == ["Libro", "Articolo"]
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    assert [ws.cell(1, k).value for k in (16, 17, 18, 19, 20)] == [
+        "Altre voci collegate", None, "Argomento", "Valutazione", "Tipo"]
+    assert ws.tables["CatalogoLibri"].ref.startswith("A1:P")
+
+    libro = C.pulisci({"Titolo": "Lutto e melanconia", "Autore": "Freud S.", "Argomento": "lutto",
+                       "Valutazione": "★★★★", "Tipo": "Articolo"}, conf)
+    assert libro["Valutazione"] == "4"
+    cat.aggiungi(libro)
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    riga = next(r for r in ws.iter_rows(min_row=2) if r[1].value == "Lutto e melanconia")
+    assert riga[17].value == "lutto" and riga[18].value == 4 and riga[19].value == "Articolo"
+    assert riga[16].value.startswith("=IF(")                       # la colonna di appoggio resta
+    libri = cat.libri()
+    assert len(libri) == len(prima) + 1
+    # i libri di prima sono come prima
+    assert [{k: l[k] for k in C.COLONNE if k not in C.CALCOLATI} for l in libri if l["Titolo"] != "Lutto e melanconia"] \
+        == [{k: l[k] for k in C.COLONNE if k not in C.CALCOLATI} for l in prima]
+
+    # rinominare una colonna aggiunta cambia anche l'intestazione nel file, i dati restano
+    cat.modifica_colonna("Argomento", "Tema")
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    assert ws.cell(1, 18).value == "Tema"
+    assert next(l for l in cat.libri() if l["Titolo"] == "Lutto e melanconia")["Tema"] == "lutto"
+    assert cat.configurazione().extra == ["Tema", "Valutazione", "Tipo"]
+
+    # una colonna compilata non si toglie; una vuota sì
+    with pytest.raises(Exception):
+        cat.togli_colonna("Tema")
+    cat.aggiungi_colonna("Da togliere", "data")
+    cat.togli_colonna("Da togliere")
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    assert [ws.cell(1, k).value for k in (18, 19, 20, 21)] == ["Tema", "Valutazione", "Tipo", None]
+    assert cat.configurazione().extra == ["Tema", "Valutazione", "Tipo"]
+
+
+def test_colonna_aggiunta_a_mano_in_excel(dati):
+    wb = openpyxl.load_workbook(dati / "catalogo.xlsx")
+    ws = wb["Catalogo completo"]
+    ws.cell(1, 18, "Prestato a")
+    ws.cell(2, 18, "Dott. Rossi")
+    titolo = ws.cell(2, 2).value
+    wb.save(dati / "catalogo.xlsx")
+    cat = C.Catalogo(str(dati / "catalogo.xlsx"), str(dati / "copie"))
+    assert cat.configurazione().extra == ["Prestato a"]
+    cat.aggiungi(C.pulisci({"Titolo": "Nuovo"}, cat.configurazione()))
+    libro = next(l for l in cat.libri() if l["Titolo"] == titolo)
+    assert libro["Prestato a"] == "Dott. Rossi"
+
+
+def test_colonne_nascoste_e_rinominate(client, dati):
+    pagina = client.get("/impostazioni/colonne").get_data(as_text=True)
+    assert "Colonne" in pagina and 'name="nome-Posizione"' in pagina
+    visibili = [c for c in C.COLONNE if c not in ("Inventario", "Note 1", "Dispnbl")]
+    client.post("/impostazioni/colonne", data={"azione": "vista", "nome-Posizione": "Scaffale",
+                                               "nome-Data": "Anno", "visibile": visibili + ["Autore"]})
+    conf = client.application.extensions["biblioteche"].catalogo("1").configurazione()
+    assert conf.nascoste == ["Inventario", "Note 1", "Dispnbl"] and conf.nome("Posizione") == "Scaffale"
+    assert "Data" not in conf.nomi                                  # «Anno» è già il nome predefinito
+    # le colonne obbligatorie non si nascondono
+    client.post("/impostazioni/colonne", data={"azione": "vista", "visibile": ["Titolo"]})
+    conf = client.application.extensions["biblioteche"].catalogo("1").configurazione()
+    assert "Autore" in conf.visibili and "Npag" in conf.visibili and "Posizione" not in conf.visibili
+    client.post("/impostazioni/colonne", data={"azione": "vista", "nome-Posizione": "Scaffale",
+                                               "visibile": visibili})
+
+    pagina = client.get("/nuovo").get_data(as_text=True)
+    assert 'name="Inventario"' not in pagina and 'name="Note 1"' not in pagina and "Scaffale" in pagina
+    elenco = client.get("/").get_data(as_text=True)
+    assert '"Scaffale"' in elenco and '"Note 1"' not in elenco
+
+    # modificando un libro le colonne nascoste tengono il loro valore
+    libri = C.leggi_libri(str(dati / "catalogo.xlsx"))
+    i = next(k for k, l in enumerate(libri) if l["Note 1"] and l["Inventario"])
+    vecchio = libri[i]
+    dati_modulo = {c: vecchio[c] or "" for c in conf.campi_modulo()}
+    dati_modulo.update(firma=C.firma_libro(vecchio), azione="salva", Npag="999", conferma="1")
+    r = client.post(f"/libro/{i}", data=dati_modulo)
+    assert r.status_code == 302
+    nuovo = C.leggi_libri(str(dati / "catalogo.xlsx"))[i]
+    assert nuovo["Npag"] == "999" and nuovo["Note 1"] == vecchio["Note 1"] and nuovo["Inventario"] == vecchio["Inventario"]
+
+    # senza inventario: nessun avviso sul numero, controlli solo sugli ISBN
+    r = client.post("/nuovo", data={"Titolo": "Senza numero", "Autore": "Prova A.", "Posizione": "A1"})
+    assert r.status_code == 302
+    assert "inventario" not in client.get(r.headers["Location"]).get_data(as_text=True).split("Salvato", 1)[1][:80]
+    pagina = client.get("/controlli").get_data(as_text=True)
+    assert "Senza numero di inventario" not in pagina and "non usa i numeri di inventario" in pagina
+
+
+def test_biblioteca_personale(client, dati):
+    client.post("/biblioteche/aggiungi", data={"nome": "Casa", "modello": "personale"})
+    client.post("/nuovo-catalogo", data={"nome": "di casa"})
+    cartella = dati / "biblioteche" / "2"
+    ws = openpyxl.load_workbook(cartella / "catalogo.xlsx")["Catalogo completo"]
+    assert ws.cell(1, 18).value == "Tipo" and "Versione elettronica" in [c.value for c in ws[1]]
+
+    pagina = client.get("/nuovo").get_data(as_text=True)
+    assert 'name="Inventario"' not in pagina and "Dove si trova" in pagina
+    assert 'name="Letto"' in pagina and 'name="Versione elettronica__file"' in pagina and "Capitolo di libro" in pagina
+    r = client.post("/nuovo", data={
+        "Titolo": "Lutto e melanconia", "Autore": "Freud S.", "Tipo": "Articolo", "Rivista": "Int. Z. Psychoanal.",
+        "Letto": "sì", "Valutazione": "5", "Sinossi / tema": "Il lavoro del lutto.", "Posizione": "iPad",
+        "Versione elettronica__file": (io.BytesIO(b"%PDF-1.4 prova"), "Freud - Lutto e melanconia.pdf")},
+        content_type="multipart/form-data")
+    assert r.status_code == 302
+    libro = C.leggi_libri(str(cartella / "catalogo.xlsx"))[0]
+    assert libro["Tipo"] == "Articolo" and libro["Letto"] == "sì" and libro["Inventario"] is None
+    assert libro["Versione elettronica"] == "documenti/Freud_-_Lutto_e_melanconia.pdf"
+    assert (cartella / "documenti" / "Freud_-_Lutto_e_melanconia.pdf").read_bytes() == b"%PDF-1.4 prova"
+    assert client.get("/documenti/Freud_-_Lutto_e_melanconia.pdf").data == b"%PDF-1.4 prova"
+    assert client.get("/documenti/../catalogo.xlsx").status_code == 404
+    ws = openpyxl.load_workbook(cartella / "catalogo.xlsx")["Catalogo completo"]
+    cella = ws.cell(2, [c.value for c in ws[1]].index("Versione elettronica") + 1)
+    assert cella.hyperlink and cella.hyperlink.target == "documenti/Freud_-_Lutto_e_melanconia.pdf"
+
+    # un altro file non è un documento
+    client.post("/nuovo", data={"Titolo": "Altro", "Versione elettronica__file": (io.BytesIO(b"x"), "prova.exe")},
+                content_type="multipart/form-data")
+    assert not (cartella / "documenti" / "prova.exe").exists()
+
+    # l'app riceve le colonne della biblioteca e può mandare i campi in più
+    r = client.post("/app/sincronizza", json={"versione": 6, "biblioteche": {
+        "2": [{"uuid": "p1", "Titolo": "Dal telefono", "Letto": "no", "Argomento": "sogni"}]}}).get_json()
+    casa = next(b for b in r["biblioteche"] if b["id"] == "2")
+    assert casa["copia"]["prossimo_inventario"] is None
+    modulo = [d["c"] for d in casa["copia"]["modulo"]]
+    assert "Inventario" not in modulo and "Letto" in modulo and "Tipo relazione" not in modulo
+    assert "Argomento" in casa["copia"]["colonne"]
+    libro = next(l for l in C.leggi_libri(str(cartella / "catalogo.xlsx")) if l["Titolo"] == "Dal telefono")
+    assert libro["Letto"] == "no" and libro["Argomento"] == "sogni"
+    studio = next(b for b in r["biblioteche"] if b["id"] == "1")
+    assert "Inventario" in [d["c"] for d in studio["copia"]["modulo"]] and "Letto" not in studio["copia"]["colonne"]
+
+    # la prima biblioteca non ha le colonne della seconda
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    assert ws.max_column == 17
+
+    # vista scaricata con i nomi scelti
+    r = client.post("/vista.xlsx", data={"colonne": '["Titolo", "Posizione", "Letto"]', "righe": "[0]",
+                                         "descrizione": ""})
+    ws = openpyxl.load_workbook(io.BytesIO(r.data)).active
+    assert [c.value for c in ws[3]] == ["Titolo", "Dove si trova", "Letto"]
+
+
+def test_modello_su_biblioteca_esistente(client, dati):
+    client.post("/impostazioni/colonne", data={"azione": "modello", "modello": "personale"})
+    cat = client.application.extensions["biblioteche"].catalogo("1")
+    conf = cat.configurazione()
+    assert "Argomento" in conf.extra and not conf.usa("Inventario")
+    assert len(cat.libri()) == 41
+    # si rimette l'inventario
+    client.post("/impostazioni/colonne", data={"azione": "vista", "visibile": conf.visibili + ["Inventario"],
+                                               **{"nome-" + c: c for c in conf.extra}})
+    assert cat.configurazione().usa("Inventario")
+    assert cat.configurazione().extra == conf.extra

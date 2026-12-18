@@ -118,3 +118,17 @@ details.colonne summary::-webkit-details-marker { display: none; }
 table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
 .elenco-biblioteche td { padding: 6px 4px; border-bottom: 1px solid #f0ebe3; vertical-align: middle; }
 .elenco-biblioteche .in-linea { margin: 0; }
+
+/* colonne configurabili */
+.menu-nota { margin: 10px 0 0; font-size: 13px; white-space: nowrap; }
+.stelle { color: #b07a1e; letter-spacing: 1px; white-space: nowrap; }
+.riga-documento { display: flex; gap: 12px; align-items: center; margin-top: 6px; font-size: 13px; }
+.riga-documento input[type=file] { width: auto; flex: 1; }
+.tabella-colonne { width: 100%; border-collapse: collapse; }
+.tabella-colonne th, .tabella-colonne td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--linea); vertical-align: middle; }
+.tabella-colonne td input[type=text] { width: 100%; }
+.tabella-colonne td.centro { text-align: center; }
+.tabella-colonne tr.nascosta td { color: #9a9087; }
+.tabella-colonne .valori { margin-top: 4px; font-size: 13px; }
+.modelli label { display: block; margin: 6px 0; }
+.modelli input { width: auto; margin-right: 6px; }

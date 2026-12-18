@@ -7,7 +7,7 @@
 </div>
 
 <div class="filtri">
-  <input type="search" id="cerca" placeholder="Cerca in tutte le colonne: autore, titolo, editore, ISBN, inventario, note…" autofocus>
+  <input type="search" id="cerca" placeholder="Cerca in tutte le colonne: autore, titolo, editore, ISBN, note…" autofocus>
   <details class="colonne" id="scelta-colonne">
     <summary class="bottone">Colonne</summary>
     <div class="menu-colonne" id="menu-colonne"></div>
@@ -39,6 +39,8 @@
 {% endblock %}
 {% block script %}
 <script id="dati-catalogo" type="application/json">{{ {"colonne": colonne, "righe": righe, "evidenzia": evidenzia,
+  "campi": descrizione_colonne, "predefinite": predefinite,
+  "base_documenti": url_for('documento', nome='x')[:-1], "url_colonne": url_for('impostazioni_colonne'),
   "biblioteca": biblioteca_corrente.id if biblioteca_corrente else "1",
   "base_libro": url_for('libro', indice=0)[:-1]}|tojson }}</script>
 <script src="{{ url_for('static', filename='catalogo.js') }}"></script>

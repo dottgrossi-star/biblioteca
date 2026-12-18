@@ -10,11 +10,13 @@ import time
 from pathlib import Path
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
-                   send_file, session, url_for)
+                   send_file, send_from_directory, session, url_for)
+from werkzeug.utils import secure_filename
 
 from . import aggiornamento as A
 from . import biblioteche as B
 from . import catalogo as C
+from . import colonne as CO
 from . import controlli as K
 from . import foto as F
 from . import ricerca_isbn as R
@@ -24,8 +26,7 @@ from . import sincronizzazione as S
 QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
-CAMPI_MODULO = [c for c in C.COLONNE if c not in C.CALCOLATI]
-VERSIONE_APP = "5"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+VERSIONE_APP = "6"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
 FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
@@ -34,7 +35,7 @@ def create_app(cartella_dati=None):
     dati = cartella_dati or CARTELLA_DATI
     os.makedirs(dati, exist_ok=True)
     app.config["DATI"] = dati
-    app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024      # anche i PDF dei libri
     app.secret_key = _segreto(dati)
     bibl = B.Biblioteche(dati)
     app.extensions["biblioteche"] = bibl
@@ -71,6 +72,18 @@ def create_app(cartella_dati=None):
     def chiave_api():
         return leggi_impostazioni().get("chiave_anthropic") or os.environ.get("ANTHROPIC_API_KEY")
 
+    def link_collegamento(valore):
+        """Dove porta un valore di tipo collegamento (None se è solo un testo, per esempio «Kindle»)."""
+        tipo, v = CO.collegamento(valore)
+        if tipo == "url":
+            return v
+        if tipo == "documento":
+            return url_for("documento", nome=v)
+        return None
+
+    app.jinja_env.globals.update(collegamento=link_collegamento,
+                                 loop_id=lambda nome: re.sub(r"[^A-Za-z0-9]+", "-", CO.C.senza_accenti(nome)))
+
     @app.context_processor
     def comuni():
         return {"foto_attiva": bool(chiave_api()), "rete": app.config.get("RETE"),
@@ -80,7 +93,7 @@ def create_app(cartella_dati=None):
 
     @app.before_request
     def serve_il_catalogo():
-        libere = {"impostazioni", "carica", "nuovo_catalogo", "static", "app_pagina", "app_manifest", "app_sw",
+        libere = {"impostazioni", "impostazioni_colonne", "carica", "nuovo_catalogo", "static", "app_pagina", "app_manifest", "app_sw",
                   "dispositivi", "certificato", "aggiornamenti", "aggiornamenti_avvia", "aggiornamenti_stato",
                   "scegli_biblioteca", "aggiungi_biblioteca", "rinomina_biblioteca", "archivia_biblioteca",
                   "app_sincronizza"}
@@ -92,22 +105,27 @@ def create_app(cartella_dati=None):
     @app.route("/")
     def elenco():
         libri = cat.libri()
-        return render_template("elenco.html", n=len(libri), colonne=C.COLONNE,
-                               righe=[[i] + [l.get(c) for c in C.COLONNE] for i, l in enumerate(libri)],
+        conf = cat.configurazione()
+        return render_template("elenco.html", n=len(libri), colonne=conf.visibili,
+                               descrizione_colonne=[d for d in conf.descrizione() if d["visibile"]],
+                               predefinite=conf.vista_predefinita(),
+                               righe=[[i] + [l.get(c) for c in conf.visibili] for i, l in enumerate(libri)],
                                evidenzia=request.args.get("evidenzia", type=int))
 
     @app.route("/vista.xlsx", methods=["POST"])
     def vista_excel():
         """La vista del catalogo così com'è sullo schermo (colonne, ordine, filtri) in un file Excel."""
         libri = cat.libri()
+        conf = cat.configurazione()
         try:
-            colonne = [c for c in json.loads(request.form.get("colonne") or "[]") if c in C.COLONNE]
+            colonne = [c for c in json.loads(request.form.get("colonne") or "[]") if c in conf.visibili]
             righe = [i for i in json.loads(request.form.get("righe") or "[]")
                      if isinstance(i, int) and 0 <= i < len(libri)]
         except ValueError:
             abort(400)
         contenuto = io.BytesIO()
-        K.esporta_vista(libri, colonne or C.COLONNE, righe, request.form.get("descrizione", "")[:500], contenuto)
+        K.esporta_vista(libri, colonne or conf.visibili, righe, request.form.get("descrizione", "")[:500], contenuto,
+                        nomi={c: conf.nome(c) for c in conf.tutte})
         contenuto.seek(0)
         return send_file(contenuto, as_attachment=True, download_name="vista_catalogo.xlsx",
                          mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -115,27 +133,35 @@ def create_app(cartella_dati=None):
     @app.route("/nuovo", methods=["GET", "POST"])
     def nuovo():
         libri = cat.libri()
+        conf = cat.configurazione()
         if request.method == "POST":
-            libro = C.pulisci(request.form)
-            errori, avvisi = _controlli(libri, libro, None)
+            libro = C.pulisci(request.form, conf)
+            salva_documenti(conf, libro)
+            errori, avvisi = _controlli(libri, libro, None, conf)
             if not errori and (not avvisi or request.form.get("conferma")):
                 pos = cat.aggiungi(libro)
-                flash(f"Salvato «{libro['Titolo']}»: inventario {libro['Inventario'] or 'da assegnare'}, posizione {libro['Posizione'] or '—'}.")
+                parti = [f"Salvato «{libro['Titolo']}»"]
+                if conf.usa("Inventario"):
+                    parti.append(f"inventario {libro['Inventario'] or 'da assegnare'}")
+                if conf.usa("Posizione"):
+                    parti.append(f"{conf.nome('Posizione').lower()} {libro['Posizione'] or '—'}")
+                flash(parti[0] + (": " + ", ".join(parti[1:]) if len(parti) > 1 else "") + ".")
                 if request.form.get("poi") == "altro":
                     # per inserire un gruppo di acquisti: stessa posizione e lingua
                     return redirect(url_for("nuovo", Posizione=libro["Posizione"] or "",
                                             Lingua=libro["Lingua"] or "", ultimo=pos))
                 return redirect(url_for("elenco", evidenzia=pos) + f"#libro-{pos}")
             return render_template("modulo.html", libro=libro, errori=errori, avvisi=avvisi,
-                                   nuovo=True, **_elenchi(libri))
-        libro = C.libro_vuoto()
-        libro["Inventario"] = C.prossimo_inventario(libri)
+                                   nuovo=True, **_elenchi(libri, conf))
+        libro = C.libro_vuoto(conf.extra)
+        if conf.usa("Inventario"):
+            libro["Inventario"] = C.prossimo_inventario(libri)
         libro["Posizione"] = request.args.get("Posizione") or None
         libro["Lingua"] = request.args.get("Lingua") or "Italiano"
         ultimo = request.args.get("ultimo", type=int)
         return render_template("modulo.html", libro=libro, errori=[], avvisi=[], nuovo=True,
                                ultimo=libri[ultimo] if ultimo is not None and 0 <= ultimo < len(libri) else None,
-                               **_elenchi(libri))
+                               **_elenchi(libri, conf))
 
     @app.route("/libro/<int:indice>", methods=["GET", "POST"])
     def libro(indice):
@@ -153,8 +179,10 @@ def create_app(cartella_dati=None):
                 flash(f"Eliminato «{libri[indice]['Titolo']}» (inv. {libri[indice]['Inventario']}). "
                       "Una copia del catalogo precedente è in Impostazioni → copie di sicurezza.")
                 return redirect(url_for("elenco"))
-            nuovo_libro = C.pulisci(request.form)
-            errori, avvisi = _controlli(libri, nuovo_libro, indice)
+            conf = cat.configurazione()
+            nuovo_libro = C.pulisci(request.form, conf, precedente=libri[indice])
+            salva_documenti(conf, nuovo_libro)
+            errori, avvisi = _controlli(libri, nuovo_libro, indice, conf)
             avvisi = [a for a in avvisi if not a.startswith("Già in catalogo")]
             if not errori and (not avvisi or request.form.get("conferma")):
                 try:
@@ -166,10 +194,37 @@ def create_app(cartella_dati=None):
                 return redirect(url_for("elenco", evidenzia=pos) + f"#libro-{pos}")
             return render_template("modulo.html", libro=nuovo_libro, errori=errori, avvisi=avvisi,
                                    nuovo=False, indice=indice, firma=firma, originale=libri[indice],
-                                   **_elenchi(libri))
+                                   **_elenchi(libri, conf))
         l = libri[indice]
         return render_template("modulo.html", libro=l, errori=[], avvisi=[], nuovo=False, indice=indice,
-                               firma=C.firma_libro(l), originale=l, **_elenchi(libri))
+                               firma=C.firma_libro(l), originale=l, **_elenchi(libri, cat.configurazione()))
+
+    def cartella_documenti():
+        return os.path.join(bibl.cartella(corrente_id()), CO.CARTELLA_DOCUMENTI)
+
+    def salva_documenti(conf, libro):
+        """I file (PDF, ePub…) scelti nei campi di tipo collegamento si copiano nella cartella della biblioteca."""
+        for c in conf.campi_modulo():
+            f = request.files.get(c + "__file")
+            if conf.tipo(c) != "collegamento" or not f or not f.filename:
+                continue
+            base, est = os.path.splitext(secure_filename(f.filename) or "documento")
+            est = est.lower()
+            if est not in CO.ESTENSIONI_DOCUMENTI:
+                flash(f"Il file «{f.filename}» non è un documento (PDF, ePub, Word…): non è stato salvato.", "errore")
+                continue
+            cartella = cartella_documenti()
+            os.makedirs(cartella, exist_ok=True)
+            nome, n = base + est, 1
+            while os.path.exists(os.path.join(cartella, nome)):
+                n += 1
+                nome = f"{base}_{n}{est}"
+            f.save(os.path.join(cartella, nome))
+            libro[c] = f"{CO.CARTELLA_DOCUMENTI}/{nome}"
+
+    @app.route("/documenti/<path:nome>")
+    def documento(nome):
+        return send_from_directory(cartella_documenti(), nome)
 
     # ------------------------------------------------------------ inserimento automatico
 
@@ -219,13 +274,15 @@ def create_app(cartella_dati=None):
     @app.route("/controlli")
     def controlli():
         libri = cat.libri()
-        return render_template("controlli.html", trovate=K.anomalie(libri), categorie=K.CATEGORIE, n=len(libri))
+        inventario = cat.configurazione().usa("Inventario")
+        return render_template("controlli.html", trovate=K.anomalie(libri, inventario), categorie=K.CATEGORIE,
+                               n=len(libri), inventario=inventario)
 
     @app.route("/controlli.xlsx")
     def controlli_excel():
         fd, tmp = tempfile.mkstemp(suffix=".xlsx")
         os.close(fd)
-        K.esporta_excel(cat.libri(), tmp)
+        K.esporta_excel(cat.libri(), tmp, cat.configurazione().usa("Inventario"))
         with open(tmp, "rb") as f:
             contenuto = io.BytesIO(f.read())
         os.remove(tmp)
@@ -327,12 +384,13 @@ def create_app(cartella_dati=None):
         info = None
         if cat.esiste():
             libri = cat.libri()
-            info = {"n": len(libri), "prossimo": C.prossimo_inventario(libri)}
+            info = {"n": len(libri),
+                    "prossimo": C.prossimo_inventario(libri) if cat.configurazione().usa("Inventario") else None}
         chiave = valori.get("chiave_anthropic")
         return render_template("impostazioni.html", info=info, copie=cat.elenco_copie()[:20],
                                chiave_mascherata=("…" + chiave[-4:]) if chiave else None,
                                chiave_da_ambiente=not chiave and bool(os.environ.get("ANTHROPIC_API_KEY")),
-                               percorso=cat.percorso)
+                               percorso=cat.percorso, modelli=CO.MODELLI)
 
     @app.route("/carica", methods=["POST"])
     def carica():
@@ -363,8 +421,14 @@ def create_app(cartella_dati=None):
             return redirect(url_for("impostazioni"))
         nome = (request.form.get("nome") or "").strip()[:80]
         C.crea_vuoto(cat.percorso, nome or None)
-        flash("Catalogo nuovo creato. Il primo libro avrà il numero di inventario "
-              f"{C.prossimo_inventario([])}; puoi sempre scriverne un altro a mano.")
+        conf = cat.configurazione()
+        if conf.extra:
+            cat._salva([], "colonne", conf)            # le colonne aggiunte compaiono subito nel file Excel
+        if conf.usa("Inventario"):
+            flash("Catalogo nuovo creato. Il primo libro avrà il numero di inventario "
+                  f"{C.prossimo_inventario([])}; puoi sempre scriverne un altro a mano.")
+        else:
+            flash("Catalogo nuovo creato.")
         return redirect(url_for("nuovo"))
 
     # ------------------------------------------------------------ più biblioteche
@@ -387,6 +451,9 @@ def create_app(cartella_dati=None):
         except B.ErroreBiblioteche as e:
             flash(str(e), "errore")
             return redirect(url_for("impostazioni"))
+        modello = request.form.get("modello")
+        if modello in CO.MODELLI and modello != "studio":
+            CO.scrivi(bibl.cartella(ident), CO.modello(modello))
         session["biblioteca"] = ident
         flash(f"Biblioteca «{bibl.trova(ident)['nome']}» aggiunta: scegli qui sotto come iniziare il suo catalogo.")
         return redirect(url_for("impostazioni"))
@@ -412,6 +479,50 @@ def create_app(cartella_dati=None):
         flash(f"Biblioteca «{nome}» tolta dall'elenco. I suoi file non sono stati cancellati: sono nella cartella "
               "dati/biblioteche_archiviate del programma.")
         return redirect(url_for("impostazioni"))
+
+    # ------------------------------------------------------------ colonne della biblioteca
+
+    @app.route("/impostazioni/colonne", methods=["GET", "POST"])
+    def impostazioni_colonne():
+        conf = cat.configurazione()
+        if request.method == "POST":
+            azione = request.form.get("azione")
+            try:
+                if azione == "vista":
+                    nomi = {}
+                    for c in conf.tutte:
+                        n = " ".join((request.form.get("nome-" + c) or "").split())[:40]
+                        if c in conf.extra:
+                            if n and n != c:
+                                c = cat.modifica_colonna(c, n, request.form.get("valori-" + c))
+                            elif (conf.tipo(c) == "elenco" and request.form.get("valori-" + c) is not None
+                                  and CO.valori_elenco(request.form["valori-" + c]) != conf.valori(c)):
+                                cat.modifica_colonna(c, c, request.form["valori-" + c])
+                        elif n and n != CO.NOMI_PREDEFINITI.get(c, c):
+                            nomi[c] = n
+                    visibili = set(request.form.getlist("visibile"))
+                    nuova = cat.configurazione()
+                    rinominate = {a: b for a, b in zip(conf.tutte, nuova.tutte)}
+                    nascoste = [rinominate.get(c, c) for c in conf.tutte if c not in visibili]
+                    cat.imposta_colonne(nomi, nascoste)
+                    flash("Colonne aggiornate.")
+                elif azione == "aggiungi":
+                    nome = cat.aggiungi_colonna(request.form.get("nome"), request.form.get("tipo"),
+                                                request.form.get("valori"))
+                    flash(f"Colonna «{nome}» aggiunta. Nel file Excel è dopo le colonne di sempre.")
+                elif azione == "togli":
+                    cat.togli_colonna(request.form.get("colonna"))
+                    flash("Colonna tolta.")
+                elif azione == "modello" and request.form.get("modello") in CO.MODELLI:
+                    cat.applica_modello(request.form["modello"])
+                    flash(f"Colonne del modello «{CO.MODELLI[request.form['modello']]['titolo']}» aggiunte.")
+            except CO.ErroreColonne as e:
+                flash(str(e), "errore")
+            return redirect(url_for("impostazioni_colonne"))
+        libri = cat.libri() if cat.esiste() else []
+        compilate = {c: sum(1 for l in libri if l.get(c)) for c in conf.tutte}
+        return render_template("colonne.html", descrizione=conf.descrizione(), tipi=CO.TIPI, compilate=compilate,
+                               modelli=CO.MODELLI, predefiniti=CO.NOMI_PREDEFINITI)
 
     @app.route("/scarica")
     def scarica():
@@ -528,17 +639,17 @@ def _segreto(dati):
         return f.read().strip()
 
 
-def _elenchi(libri):
+def _elenchi(libri, conf):
+    suggerimenti = {}
+    for c in CO.CON_SUGGERIMENTI + [c for c in conf.extra if conf.tipo(c) == "testo"]:
+        if conf.usa(c):
+            valori = C.valori_frequenti(libri, c)
+            suggerimenti[c] = sorted(valori) if c == "Posizione" else valori
     return {
-        "campi": CAMPI_MODULO,
+        "campi": CO.campi_del_modulo(conf),
+        "conf": conf,
         "tipi_relazione": C.TIPI_RELAZIONE,
-        "suggerimenti": {
-            "Editore": C.valori_frequenti(libri, "Editore"),
-            "Posizione": sorted(C.valori_frequenti(libri, "Posizione")),
-            "Lingua": C.valori_frequenti(libri, "Lingua"),
-            "Serie": C.valori_frequenti(libri, "Serie"),
-            "Dispnbl": C.valori_frequenti(libri, "Dispnbl"),
-        },
+        "suggerimenti": suggerimenti,
     }
 
 
@@ -548,18 +659,21 @@ def _descrivi_doppioni(libri, libro, escludi=None):
             for i, l, motivo in C.possibili_doppioni(libri, libro, escludi)]
 
 
-def _controlli(libri, libro, indice):
+def _controlli(libri, libro, indice, conf):
     errori, avvisi = [], []
     if not libro.get("Titolo"):
         errori.append("Il titolo è obbligatorio.")
-    if not libro.get("Inventario"):
+    if not conf.usa("Inventario"):
+        pass
+    elif not libro.get("Inventario"):
         avvisi.append("Nessun numero di inventario: il libro si salva lo stesso e lo ritrovi in «Controlli → "
                       "Senza numero di inventario» per completarlo dopo.")
     elif not re.fullmatch(r"\d+[A-Za-z]?-\d{4}( / \d+[A-Za-z]?-\d{4})*", libro["Inventario"]):
         avvisi.append(f"Il numero di inventario «{libro['Inventario']}» non ha la forma abituale "
                       "«progressivo-anno» (per esempio 2038-2026).")
-    if not libro.get("Posizione"):
-        avvisi.append("Manca la posizione sullo scaffale.")
+    if conf.usa("Posizione") and not libro.get("Posizione"):
+        avvisi.append(f"Manca «{conf.nome('Posizione')}»." if conf.nome("Posizione") != "Posizione"
+                      else "Manca la posizione sullo scaffale.")
     usato = C.inventario_gia_usato(libri, libro.get("Inventario"), indice)
     if usato:
         errori.append(f"L'inventario {libro['Inventario']} è già usato da «{usato['Titolo']}».")

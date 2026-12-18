@@ -82,6 +82,15 @@ def _spiega_isbn(parte, errore):
     return str(errore)
 
 
+def _controlla_isbn(trovate, i, l):
+    for parte in (l.get("ISBN") or "").split("/"):
+        if parte.strip():
+            try:
+                R.isbn_valido(parte)
+            except R.IsbnNonValido as e:
+                trovate["isbn"].append(_voce(i, l, f"«{parte.strip()}»: {_spiega_isbn(parte, e)}"))
+
+
 def senza_numero(libro):
     return not voci_inventario(libro.get("Inventario"))
 
@@ -92,8 +101,16 @@ def _voce(i, l, dettaglio):
             "data": l.get("Data") or "", "dettaglio": dettaglio}
 
 
-def anomalie(libri):
-    """Dizionario categoria → elenco di voci da controllare."""
+def anomalie(libri, inventario=True):
+    """Dizionario categoria → elenco di voci da controllare.
+
+    inventario=False: la biblioteca non usa i numeri di inventario, si controllano solo gli ISBN.
+    """
+    if not inventario:
+        trovate = defaultdict(list)
+        for i, l in enumerate(libri):
+            _controlla_isbn(trovate, i, l)
+        return {k: trovate[k] for k, _, _ in CATEGORIE if trovate[k]}
     trovate = defaultdict(list)
     tutte = []          # (numero, anno, indice)
     for i, l in enumerate(libri):
@@ -117,12 +134,7 @@ def anomalie(libri):
         anni = [a for _, _, a, _ in voci if a]
         if pubblicato and anni and int(l["Data"]) > max(anni):
             trovate["pubblicazione"].append(_voce(i, l, f"pubblicato nel {l['Data']}, inventariato nel {max(anni)}"))
-        for parte in (l.get("ISBN") or "").split("/"):
-            if parte.strip():
-                try:
-                    R.isbn_valido(parte)
-                except R.IsbnNonValido as e:
-                    trovate["isbn"].append(_voce(i, l, f"«{parte.strip()}»: {_spiega_isbn(parte, e)}"))
+        _controlla_isbn(trovate, i, l)
 
     # numeri usati da più libri (la stessa riga con due copie non conta)
     per_numero = defaultdict(set)
@@ -165,9 +177,9 @@ def anomalie(libri):
     return {k: trovate[k] for k, _, _ in CATEGORIE if trovate[k]}
 
 
-def esporta_excel(libri, percorso):
+def esporta_excel(libri, percorso, inventario=True):
     """Elenco delle anomalie in un file Excel da stampare o da usare davanti agli scaffali."""
-    trovate = anomalie(libri)
+    trovate = anomalie(libri, inventario)
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Da controllare"
@@ -217,7 +229,7 @@ LARGHEZZE = {"Autore": 26, "Titolo": 50, "Editore": 28, "ISBN": 16, "Data": 8, "
              "Tipo relazione": 30, "Altre voci collegate": 60, "N. voci con stesso titolo": 10}
 
 
-def esporta_vista(libri, colonne, indici, descrizione, destinazione):
+def esporta_vista(libri, colonne, indici, descrizione, destinazione, nomi=None):
     """I libri scelti, nell'ordine e con le colonne della vista, in un file Excel semplice."""
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -226,7 +238,7 @@ def esporta_vista(libri, colonne, indici, descrizione, destinazione):
     ws["A1"].font = Font(bold=True, size=14)
     ws.append([descrizione])
     ws["A2"].font = Font(italic=True, color="6D655C")
-    ws.append([NOMI_COLONNE.get(c, c) for c in colonne])
+    ws.append([(nomi or {}).get(c) or NOMI_COLONNE.get(c, c) for c in colonne])
     for c in ws[3]:
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="F3E6E1")

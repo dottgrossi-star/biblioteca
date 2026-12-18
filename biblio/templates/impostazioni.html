@@ -40,18 +40,33 @@
     {% endfor %}
   </table>
   {% if biblioteche|length < massimo_biblioteche %}
-  <form method="post" action="{{ url_for('aggiungi_biblioteca') }}" class="in-linea" style="margin-top:12px">
-    <input name="nome" placeholder="Nome della nuova biblioteca (es. Biblioteca di casa)" maxlength="60" required>
-    <button class="bottone">Aggiungi una biblioteca</button>
+  <form method="post" action="{{ url_for('aggiungi_biblioteca') }}" class="aggiungi-biblioteca" style="margin-top:12px">
+    <div class="in-linea">
+      <input name="nome" placeholder="Nome della nuova biblioteca (es. Biblioteca di casa)" maxlength="60" required>
+      <button class="bottone">Aggiungi una biblioteca</button>
+    </div>
+    <div class="modelli">
+      {% for k, m in modelli.items() %}
+      <label><input type="radio" name="modello" value="{{ k }}" {{ 'checked' if loop.first }}>
+        <strong>{{ m.titolo }}</strong> <span class="tenue">– {{ m.spiegazione }}</span></label>
+      {% endfor %}
+    </div>
   </form>
   {% endif %}
+</section>
+
+<section class="riquadro">
+  <h2>Colonne{% if biblioteche|length > 1 %} di «{{ biblioteca_corrente.nome }}»{% endif %}</h2>
+  <p>Nascondere le colonne che non servono, cambiarne il nome, aggiungerne di nuove (argomento, letto, valutazione,
+     collegamento al PDF, rivista…). Ogni biblioteca ha le sue.</p>
+  <p><a class="bottone" href="{{ url_for('impostazioni_colonne') }}">Colonne di questa biblioteca</a></p>
 </section>
 
 <section class="riquadro">
   <h2>Il file del catalogo{% if biblioteche|length > 1 %} di «{{ biblioteca_corrente.nome }}»{% endif %}</h2>
   {% if info %}
     <p>Il catalogo è il file Excel <code>{{ percorso }}</code>: <strong>{{ info.n }} libri</strong>.
-       Prossimo numero di inventario: <strong>{{ info.prossimo }}</strong>.</p>
+       {% if info.prossimo %}Prossimo numero di inventario: <strong>{{ info.prossimo }}</strong>.{% endif %}</p>
     <p>Il programma lo aggiorna a ogni salvataggio mantenendo i fogli di sempre (Catalogo completo, RICERCA LIBRI,
        Titoli con più voci, Legenda, VERIFICA). Lo si può aprire anche con Excel o Numbers, ma
        <strong>non modificarlo mentre si inseriscono libri dal programma</strong>.</p>

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block titolo %}Colonne – Biblioteca{% endblock %}
+{% block contenuto %}
+<div class="intestazione">
+  <h1>Colonne{% if biblioteche|length > 1 %} di «{{ biblioteca_corrente.nome }}»{% endif %}</h1>
+  <a class="bottone" href="{{ url_for('impostazioni') }}">← Impostazioni</a>
+</div>
+<p class="nota">Ogni biblioteca ha le sue colonne: si possono nascondere quelle che non servono, cambiare il nome con
+  cui compaiono e aggiungerne di nuove. Autore, titolo, editore, ISBN, anno, lingua e pagine ci sono sempre.
+  Una colonna nascosta non perde i dati: sparisce dal modulo e dal catalogo finché non la si rimette.</p>
+
+<section class="riquadro">
+  <h2>Le colonne di questa biblioteca</h2>
+  <form method="post" id="modulo-colonne">
+    <input type="hidden" name="azione" value="vista">
+    <table class="tabella-colonne">
+      <thead><tr><th>Nel file Excel</th><th>Nome sullo schermo</th><th class="centro">Si vede</th><th>Tipo</th>
+        <th>Compilata</th><th></th></tr></thead>
+      <tbody>
+      {% for d in descrizione %}
+        <tr class="{{ '' if d.visibile else 'nascosta' }}">
+          <td>{{ d.c }}{% if d.calcolata %} <span class="tenue">(calcolata dal programma)</span>{% endif %}</td>
+          <td>
+            {% if d.aggiunta %}
+              <input type="text" name="nome-{{ d.c }}" value="{{ d.c }}" maxlength="40" aria-label="Nome di {{ d.c }}">
+              {% if d.tipo == 'elenco' %}
+                <div class="valori"><input type="text" name="valori-{{ d.c }}" value="{{ d.valori|join(', ') }}"
+                  aria-label="Voci dell'elenco di {{ d.c }}" title="Le voci dell'elenco, separate da virgole"></div>
+              {% endif %}
+            {% else %}
+              <input type="text" name="nome-{{ d.c }}" value="{{ d.nome if d.nome != predefiniti.get(d.c, d.c) else '' }}"
+                     placeholder="{{ predefiniti.get(d.c, d.c) }}" maxlength="40" aria-label="Nome di {{ d.c }}">
+            {% endif %}
+          </td>
+          <td class="centro">
+            {% if d.obbligatoria %}
+              <input type="hidden" name="visibile" value="{{ d.c }}">
+              <input type="checkbox" checked disabled title="Questa colonna c'è sempre">
+            {% else %}
+              <input type="checkbox" name="visibile" value="{{ d.c }}" {{ 'checked' if d.visibile }}>
+            {% endif %}
+          </td>
+          <td class="tenue">{{ tipi[d.tipo].split(' (')[0] if d.aggiunta else '' }}</td>
+          <td class="tenue nowrap">{{ compilate[d.c] }} {{ 'libro' if compilate[d.c] == 1 else 'libri' }}</td>
+          <td>
+            {% if d.aggiunta and not compilate[d.c] %}
+              <button class="bottone piccolo pericolo" form="togli-{{ loop.index }}">Togli</button>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="nota">Nel file Excel le colonne di sempre mantengono il loro nome (servono al programma); il nome
+      scelto qui vale sullo schermo, nell'app e nelle viste scaricate. Le colonne aggiunte sono nel file dopo quelle
+      di sempre, con il loro nome. Una colonna aggiunta si può togliere solo se è vuota; altrimenti la si nasconde.</p>
+    <button class="bottone primario">Salva</button>
+  </form>
+  {% for d in descrizione %}
+    {% if d.aggiunta and not compilate[d.c] %}
+    <form method="post" id="togli-{{ loop.index }}" hidden
+          onsubmit="return confirm('Togliere la colonna «{{ d.c }}»?')">
+      <input type="hidden" name="azione" value="togli"><input type="hidden" name="colonna" value="{{ d.c }}">
+    </form>
+    {% endif %}
+  {% endfor %}
+</section>
+
+<section class="riquadro">
+  <h2>Aggiungi una colonna</h2>
+  <form method="post" class="in-linea aggiungi-colonna">
+    <input type="hidden" name="azione" value="aggiungi">
+    <input name="nome" placeholder="Nome (es. Prestato a)" maxlength="40" required>
+    <select name="tipo" id="tipo-colonna">
+      {% for k, t in tipi.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}
+    </select>
+    <input name="valori" id="valori-colonna" placeholder="Voci dell'elenco, separate da virgole" hidden>
+    <button class="bottone">Aggiungi</button>
+  </form>
+  <p class="nota">Esempi: «Prestato a» (testo breve) e «Data del prestito» (data); «Argomento» (testo breve: il
+    programma propone le voci già usate); «Letto» (sì/no); «Versione elettronica» (collegamento: un indirizzo
+    internet, un DOI o un file PDF/ePub scelto dal Mac, che viene copiato nella cartella della biblioteca).</p>
+</section>
+
+<section class="riquadro modelli">
+  <h2>Colonne già pronte</h2>
+  {% for k, m in modelli.items() if k != 'studio' %}
+  <form method="post" onsubmit="return confirm('Aggiungere le colonne del modello «{{ m.titolo }}»? Quelle che ci sono già restano.')">
+    <input type="hidden" name="azione" value="modello"><input type="hidden" name="modello" value="{{ k }}">
+    <p><strong>{{ m.titolo }}</strong>: {{ m.spiegazione }}.</p>
+    <button class="bottone">Usa queste colonne</button>
+  </form>
+  {% endfor %}
+  <p class="nota">Si aggiungono le colonne che mancano; quelle che ci sono già e i dati inseriti restano. Dopo si può
+    sempre cambiare tutto qui sopra.</p>
+</section>
+{% endblock %}
+{% block script %}
+<script>
+  const tipo = document.getElementById('tipo-colonna'), valori = document.getElementById('valori-colonna');
+  tipo.addEventListener('change', () => { valori.hidden = tipo.value !== 'elenco'; valori.required = !valori.hidden; });
+</script>
+{% endblock %}

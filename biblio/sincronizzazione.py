@@ -17,6 +17,7 @@ import os
 import threading
 
 from . import catalogo as C
+from . import colonne as CO
 
 _lock = threading.Lock()
 
@@ -42,10 +43,14 @@ def _scrivi_registro(cartella_dati, registro):
 
 def copia_per_app(cat):
     libri = cat.libri()
+    conf = cat.configurazione()
     return {
-        "colonne": C.COLONNE,
-        "libri": [[l.get(c) for c in C.COLONNE] for l in libri],
-        "prossimo_inventario": C.prossimo_inventario(libri),
+        "colonne": conf.tutte,
+        "libri": [[l.get(c) for c in conf.tutte] for l in libri],
+        # come si chiamano e come si compilano le colonne di questa biblioteca
+        "campi": conf.descrizione(),
+        "modulo": [d for d in CO.campi_del_modulo(conf) if d["c"] != "Tipo relazione"],
+        "prossimo_inventario": C.prossimo_inventario(libri) if conf.usa("Inventario") else None,
         "aggiornata": dt.datetime.now().isoformat(timespec="seconds"),
     }
 
@@ -55,6 +60,7 @@ def registra(cat, cartella_dati, voci):
     with _lock:
         registro = _leggi_registro(cartella_dati)
         libri = cat.libri()
+        conf = cat.configurazione()
         usati = {(l.get("Inventario") or "").strip() for l in libri}
         da_registrare, esiti = [], {}
         for v in voci or []:
@@ -64,7 +70,7 @@ def registra(cat, cartella_dati, voci):
             if uuid in registro:
                 esiti[uuid] = dict(registro[uuid], uuid=uuid, stato="registrato")
                 continue
-            libro = C.pulisci(v)
+            libro = C.pulisci(v, conf)
             if not libro.get("Titolo"):
                 esiti[uuid] = {"uuid": uuid, "stato": "rifiutato", "motivo": "manca il titolo"}
                 continue

@@ -22,6 +22,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 import openpyxl
+from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
 
 COLONNE = [
@@ -167,17 +168,26 @@ def posizione_inserimento(libri, nuovo):
     return bisect.bisect_right(chiavi, chiave_libro(nuovo))
 
 
-def libro_vuoto():
-    return {c: None for c in COLONNE}
+def libro_vuoto(extra=()):
+    return {c: None for c in list(COLONNE) + list(extra)}
 
 
-def pulisci(dati):
-    """Dal modulo web al libro: testo ripulito, solo le colonne note."""
-    libro = libro_vuoto()
-    for c in COLONNE:
+def pulisci(dati, configurazione=None, precedente=None):
+    """Dal modulo web (o dall'app) al libro: testo ripulito, solo le colonne del catalogo.
+
+    Le colonne che il modulo non manda (per esempio quelle nascoste in questa biblioteca) tengono il
+    valore che avevano prima.
+    """
+    extra = configurazione.extra if configurazione else ()
+    libro = libro_vuoto(extra)
+    for c in libro:
         if c in CALCOLATI:
             continue
-        libro[c] = _testo(dati.get(c))
+        if c in dati:
+            v = configurazione.normalizza(c, dati.get(c)) if configurazione else _testo(dati.get(c))
+        else:
+            v = (precedente or {}).get(c)
+        libro[c] = _testo(v)
     if libro["ISBN"]:
         libro["ISBN"] = re.sub(r"\s+", "", libro["ISBN"])
     return libro
@@ -234,21 +244,44 @@ def verifica_struttura(wb):
     return intest
 
 
-def leggi_libri(percorso):
+# le colonne aggiunte stanno dopo la colonna Q (quella di appoggio per la ricerca)
+PRIMA_EXTRA = 18
+
+
+def colonne_extra(ws):
+    """[(nome, indice da 0)] delle colonne aggiunte, dalla colonna R in poi."""
+    extra, visti = [], set(COLONNE)
+    for k, cella in enumerate(ws[1][PRIMA_EXTRA - 1:], start=PRIMA_EXTRA - 1):
+        nome = _testo(cella.value)
+        if nome and nome not in visti:
+            extra.append((nome, k))
+            visti.add(nome)
+    return extra
+
+
+def leggi(percorso):
+    """(libri, nomi delle colonne aggiunte nel file)."""
     wb = openpyxl.load_workbook(percorso)
     intest = verifica_struttura(wb)
     pos = {c: intest.index(c) for c in COLONNE}
+    extra = colonne_extra(wb[FOGLIO])
+    pos.update(extra)
+    usate = sorted(pos.values())
     libri = []
     for riga in wb[FOGLIO].iter_rows(min_row=2, values_only=True):
-        if not any(_testo(v) for v in riga[:len(COLONNE)]):
+        if not any(_testo(riga[k]) for k in usate if k < len(riga)):
             continue
-        l = {c: _testo(riga[pos[c]]) for c in COLONNE}
+        l = {c: _testo(riga[k]) if k < len(riga) else None for c, k in pos.items()}
         try:
             l["N. voci con stesso titolo"] = int(l["N. voci con stesso titolo"] or 1)
         except ValueError:
             l["N. voci con stesso titolo"] = 1
         libri.append(l)
-    return libri
+    return libri, [nome for nome, _ in extra]
+
+
+def leggi_libri(percorso):
+    return leggi(percorso)[0]
 
 
 MODELLO_VUOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modello", "catalogo_vuoto.xlsx")
@@ -263,8 +296,22 @@ def crea_vuoto(destinazione, nome=None):
     wb.save(destinazione)
 
 
-def scrivi_libri(percorso, libri, destinazione=None):
-    """Riscrive i fogli del file a partire dall'elenco dei libri (già nell'ordine voluto)."""
+def _indirizzo_excel(valore):
+    """Il collegamento cliccabile in Excel: l'indirizzo internet o il file nella cartella del catalogo."""
+    from . import colonne as K
+    tipo, v = K.collegamento(valore)
+    if tipo == "url" and re.match(r"(?i)^https?://", v):
+        return v
+    if tipo == "documento":
+        return K.CARTELLA_DOCUMENTI + "/" + v
+    return None
+
+
+def scrivi_libri(percorso, libri, destinazione=None, extra=None, configurazione=None):
+    """Riscrive i fogli del file a partire dall'elenco dei libri (già nell'ordine voluto).
+
+    extra: le colonne aggiunte da scrivere dopo la colonna Q (se non si dice, quelle già nel file).
+    """
     gruppi = ricalcola(libri)
     wb = openpyxl.load_workbook(percorso)
     verifica_struttura(wb)
@@ -273,15 +320,36 @@ def scrivi_libri(percorso, libri, destinazione=None):
 
     # --- Catalogo completo
     ws = wb[FOGLIO]
+    if extra is None:
+        extra = [nome for nome, _ in colonne_extra(ws)]
     stili = _stili_riga(ws, 2, 17)
+    stile_extra = copy.copy(ws.cell(2, 16)._style)
+    stile_intest = copy.copy(ws.cell(1, 16)._style)
+    larghezze = {ws.cell(1, k).value: ws.column_dimensions[get_column_letter(k)].width
+                 for k in range(PRIMA_EXTRA, ws.max_column + 1)}
     altezza = ws.row_dimensions[2].height
     _svuota_da(ws, 2)
+    for k in range(PRIMA_EXTRA, max(ws.max_column, PRIMA_EXTRA) + 1):
+        ws.cell(1, k).value = None
+    for k, nome in enumerate(extra, start=PRIMA_EXTRA):
+        cella = ws.cell(1, k, nome)
+        cella._style = copy.copy(stile_intest)
+        ws.column_dimensions[get_column_letter(k)].width = larghezze.get(nome) or max(12, min(40, len(nome) + 4))
+    collegamenti = {c for c in extra if configurazione and configurazione.tipo(c) == "collegamento"}
     for i, l in enumerate(libri, start=2):
         for c, nome in enumerate(COLONNE, start=1):
             cella = ws.cell(i, c, l.get(nome))
             cella._style = copy.copy(stili[c - 1])
         cella = ws.cell(i, 17, _formula_q(i))
         cella._style = copy.copy(stili[16])
+        for k, nome in enumerate(extra, start=PRIMA_EXTRA):
+            v = l.get(nome)
+            cella = ws.cell(i, k, configurazione.valore_per_excel(nome, v) if configurazione else v)
+            cella._style = copy.copy(stile_extra)
+            if nome in collegamenti and v:
+                indirizzo = _indirizzo_excel(v)
+                if indirizzo:
+                    cella.hyperlink = indirizzo
         if altezza:
             ws.row_dimensions[i].height = altezza
     for t in ws.tables.values():
@@ -343,17 +411,125 @@ class Catalogo:
         self.percorso = percorso
         self.copie = cartella_copie
         self._lock = threading.RLock()
-        self._cache = None          # (mtime, libri)
+        self._cache = None          # (mtime, libri, colonne aggiunte nel file)
+
+    @property
+    def cartella(self):
+        return os.path.dirname(os.path.abspath(self.percorso))
 
     def esiste(self):
         return os.path.exists(self.percorso)
 
-    def libri(self):
+    def _leggi(self):
         with self._lock:
             mtime = os.path.getmtime(self.percorso)
             if not self._cache or self._cache[0] != mtime:
-                self._cache = (mtime, leggi_libri(self.percorso))
-            return [dict(l) for l in self._cache[1]]
+                self._cache = (mtime,) + leggi(self.percorso)
+            return self._cache
+
+    def libri(self):
+        return [dict(l) for l in self._leggi()[1]]
+
+    def configurazione(self):
+        """Le colonne di questa biblioteca (vedi colonne.py)."""
+        from . import colonne as K
+        extra = self._leggi()[2] if self.esiste() else []
+        return K.Configurazione(K.leggi(self.cartella), extra)
+
+    # ------------------------------------------------------------ colonne
+    def _cambia_colonne(self, cambia, motivo="colonne"):
+        """cambia(configurazione, libri) modifica la configurazione (e i libri); poi si salva tutto."""
+        from . import colonne as K
+        with self._lock:
+            dati = K.leggi(self.cartella)
+            # le colonne aggiunte a mano nel file entrano nella configurazione
+            dati["aggiunte"] = [dict(a) for a in self.configurazione().aggiunte]
+            libri = self.libri() if self.esiste() else None
+            cambia(dati, libri)
+            K.scrivi(self.cartella, dati)
+            if libri is not None:
+                self._salva(libri, motivo, K.Configurazione(dati))
+
+    def imposta_colonne(self, nomi, nascoste, vista=None):
+        """Nomi sullo schermo e colonne nascoste (il file Excel non cambia)."""
+        from . import colonne as K
+        with self._lock:
+            dati = K.leggi(self.cartella)
+            dati["nomi"] = {c: n for c, n in nomi.items() if n}
+            dati["nascoste"] = [c for c in nascoste if c not in K.OBBLIGATORIE]
+            if vista is not None:
+                dati["vista"] = vista
+            K.scrivi(self.cartella, dati)
+
+    def aggiungi_colonna(self, nome, tipo, valori=None):
+        from . import colonne as K
+        conf = self.configurazione()
+        nome = K.nome_valido(nome, conf.extra)
+        if tipo not in K.TIPI:
+            raise K.ErroreColonne("Scegli il tipo della colonna.")
+        voce = {"nome": nome, "tipo": tipo}
+        if tipo == "elenco":
+            voce["valori"] = K.valori_elenco(valori)
+            if not voce["valori"]:
+                raise K.ErroreColonne("Scrivi le voci dell'elenco, separate da virgole.")
+
+        def cambia(dati, libri):
+            dati["aggiunte"].append(voce)
+        self._cambia_colonne(cambia, "colonna-aggiunta")
+        return nome
+
+    def modifica_colonna(self, nome, nuovo_nome=None, valori=None):
+        """Cambia il nome di una colonna aggiunta (anche nel file Excel) e le voci di un elenco."""
+        from . import colonne as K
+        conf = self.configurazione()
+        if nome not in conf.extra:
+            raise K.ErroreColonne("Colonna non trovata.")
+        nuovo_nome = K.nome_valido(nuovo_nome or nome, conf.extra, vecchio=nome)
+        aggiunte = [dict(a) for a in conf.aggiunte]
+        for a in aggiunte:
+            if a["nome"] == nome:
+                a["nome"] = nuovo_nome
+                if a["tipo"] == "elenco" and valori is not None:
+                    a["valori"] = K.valori_elenco(valori) or a.get("valori") or []
+
+        def cambia(dati, libri):
+            dati["aggiunte"] = aggiunte
+            if nuovo_nome != nome:
+                dati["nascoste"] = [nuovo_nome if c == nome else c for c in dati.get("nascoste") or []]
+                dati["vista"] = [nuovo_nome if c == nome else c for c in dati.get("vista") or []]
+                (dati.get("nomi") or {}).pop(nome, None)
+                for l in libri or []:
+                    l[nuovo_nome] = l.pop(nome, None)
+        self._cambia_colonne(cambia, "colonna-rinominata")
+        return nuovo_nome
+
+    def togli_colonna(self, nome):
+        """Toglie una colonna aggiunta, solo se è vuota in tutti i libri (altrimenti la si nasconde)."""
+        from . import colonne as K
+        conf = self.configurazione()
+        if nome not in conf.extra:
+            raise K.ErroreColonne("Si possono togliere solo le colonne aggiunte.")
+        piene = sum(1 for l in self.libri() if l.get(nome)) if self.esiste() else 0
+        if piene:
+            raise K.ErroreColonne(f"La colonna «{nome}» è compilata in {piene} "
+                                  f"{'libro' if piene == 1 else 'libri'}: non si toglie, ma la si può nascondere.")
+
+        def cambia(dati, libri):
+            dati["aggiunte"] = [a for a in dati["aggiunte"] if a["nome"] != nome]
+            dati["nascoste"] = [c for c in dati.get("nascoste") or [] if c != nome]
+            dati["vista"] = [c for c in dati.get("vista") or [] if c != nome]
+            for l in libri or []:
+                l.pop(nome, None)
+        self._cambia_colonne(cambia, "colonna-tolta")
+
+    def applica_modello(self, nome):
+        from . import colonne as K
+
+        def cambia(dati, libri):
+            nuovo = K.unisci_modello(dati, nome)
+            dati.clear()
+            dati.update(nuovo)
+        self._cambia_colonne(cambia, "colonne")
 
     def _copia_di_sicurezza(self, motivo):
         os.makedirs(self.copie, exist_ok=True)
@@ -369,9 +545,10 @@ class Catalogo:
             return []
         return sorted((f for f in os.listdir(self.copie) if f.endswith(".xlsx")), reverse=True)
 
-    def _salva(self, libri, motivo):
+    def _salva(self, libri, motivo, conf=None):
+        conf = conf or self.configurazione()
         self._copia_di_sicurezza(motivo)
-        scrivi_libri(self.percorso, libri)
+        scrivi_libri(self.percorso, libri, extra=conf.extra, configurazione=conf)
         self._cache = None
 
     def _controlla(self, libri, indice, firma):
@@ -434,7 +611,7 @@ class Catalogo:
 def firma_libro(l):
     """Impronta breve di un libro, per accorgersi se è cambiato tra apertura e salvataggio."""
     import hashlib
-    testo = "\x1f".join(str(l.get(c) or "") for c in COLONNE if c not in CALCOLATI and c != "Tipo relazione")
+    testo = "\x1f".join(f"{c}={l.get(c) or ''}" for c in sorted(l) if c not in CALCOLATI and c != "Tipo relazione")
     return hashlib.sha1(testo.encode("utf-8")).hexdigest()[:12]
 
 

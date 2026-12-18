@@ -27,7 +27,7 @@
 
   <!-- Catalogo -->
   <section id="vista-catalogo" class="vista">
-    <input type="search" id="cerca" placeholder="Cerca autore, titolo, editore, ISBN, inventario…">
+    <input type="search" id="cerca" placeholder="Cerca autore, titolo, editore, ISBN…">
     <p class="nota" id="conteggio"></p>
     <ul class="lista" id="lista"></ul>
   </section>
@@ -53,31 +53,14 @@
 
     <form id="scheda" class="scheda" autocomplete="off">
       <input type="hidden" name="uuid">
-      <div class="griglia">
-        <label class="campo largo"><span>Autore</span><input name="Autore"></label>
-        <label class="campo largo"><span>Titolo</span><input name="Titolo" required></label>
-        <label class="campo largo"><span>Editore</span><input name="Editore" list="lista-Editore"></label>
-        <label class="campo"><span>ISBN</span><input name="ISBN" inputmode="numeric"></label>
-        <label class="campo"><span>Anno (Data)</span><input name="Data" inputmode="numeric"></label>
-        <label class="campo"><span>Pagine (Npag)</span><input name="Npag" inputmode="numeric"></label>
-        <label class="campo"><span>Lingua</span><input name="Lingua" list="lista-Lingua"></label>
-        <label class="campo importante"><span>Posizione</span><input name="Posizione" list="lista-Posizione"></label>
-        <label class="campo importante"><span>Inventario</span><input name="Inventario"></label>
-        <p class="nota largo-nota">Il numero di inventario è proposto dall'app: puoi scriverne un altro o lasciarlo
-          vuoto e completarlo dopo dal Mac.</p>
-        <label class="campo"><span>Serie</span><input name="Serie" list="lista-Serie"></label>
-        <label class="campo"><span>Dispnbl</span><input name="Dispnbl" list="lista-Dispnbl"></label>
-        <label class="campo largo"><span>Note 1 (es. «Op. orig. …»)</span><textarea name="Note 1" rows="2"></textarea></label>
-        <label class="campo largo"><span>Note 2 (es. «Traduzione a cura di …»)</span><textarea name="Note 2" rows="2"></textarea></label>
-      </div>
+      <div class="griglia" id="campi-scheda"></div>
       <div id="avvisi-scheda"></div>
       <div class="azioni">
         <button class="bottone primario" id="salva">Salva</button>
         <button type="button" class="bottone" id="annulla-modifica" hidden>Annulla la modifica</button>
       </div>
     </form>
-    <datalist id="lista-Editore"></datalist><datalist id="lista-Lingua"></datalist>
-    <datalist id="lista-Posizione"></datalist><datalist id="lista-Serie"></datalist><datalist id="lista-Dispnbl"></datalist>
+    <div id="suggerimenti"></div>
   </section>
 
   <!-- Da inviare al Mac -->

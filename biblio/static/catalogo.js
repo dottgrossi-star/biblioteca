@@ -3,13 +3,14 @@
 (function () {
   const D = JSON.parse(document.getElementById('dati-catalogo').textContent);
   const COL = D.colonne;
-  const NOMI = {'Data': 'Anno', 'Npag': 'Pagine', 'N. voci con stesso titolo': 'Voci con lo stesso titolo',
-                'Dispnbl': 'Disponibilità'};
-  const PREDEFINITE = ['Autore', 'Titolo', 'Editore', 'Data', 'Posizione', 'Inventario'];
+  const INFO = Object.fromEntries((D.campi || []).map(d => [d.c, d]));
+  const tipo = c => (INFO[c] || {}).tipo || 'testo';
+  const PREDEFINITE = (D.predefinite || []).filter(c => COL.includes(c));
   // colonne con pochi valori diversi: filtro a tendina (valore esatto), le altre «contiene»
-  const A_TENDINA = ['Posizione', 'Lingua', 'Dispnbl', 'Tipo relazione', 'Serie', 'N. voci con stesso titolo'];
+  const A_TENDINA = COL.filter(c => ['Posizione', 'Lingua', 'Dispnbl', 'Tipo relazione', 'Serie',
+    'N. voci con stesso titolo'].includes(c) || ['si_no', 'valutazione', 'elenco'].includes(tipo(c)));
   const VUOTE = '\u0000vuote';
-  const nome = c => NOMI[c] || c;
+  const nome = c => (INFO[c] || {}).nome || c;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
   const piega = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -31,6 +32,7 @@
     Object.assign(stato, JSON.parse(sessionStorage.getItem(chiave)) || {});
     stato.colonne = stato.colonne.filter(x => COL.includes(x));
   } catch (e) { /* vista predefinita */ }
+  if (!stato.colonne.length) stato.colonne = PREDEFINITE.length ? PREDEFINITE.slice() : COL.slice(0, 6);
   const salva = () => {
     localStorage.setItem(chiave + '-colonne', JSON.stringify(stato.colonne));
     sessionStorage.setItem(chiave, JSON.stringify({ordine: stato.ordine, filtri: stato.filtri, cerca: stato.cerca}));
@@ -41,6 +43,16 @@
   for (const c of A_TENDINA) {
     const insieme = new Set(libri.map(l => l.v[c]).filter(Boolean));
     valori[c] = [...insieme].sort(confronta);
+  }
+
+  // collegamenti: indirizzi internet, DOI e file salvati nella cartella della biblioteca
+  function collegamento(v) {
+    v = v.trim();
+    if (/^(https?|kindle|ibooks|zotero):\/\//i.test(v)) return v;
+    if (/^www\./i.test(v)) return 'https://' + v;
+    if (/^10\.\d{4,}\/\S+$/.test(v)) return 'https://doi.org/' + v;
+    if (v.startsWith('documenti/')) return D.base_documenti + v.slice(10).split('/').map(encodeURIComponent).join('/');
+    return null;
   }
 
   // il numero di inventario si ordina per progressivo («992-2012» prima di «1756-2018»)
@@ -95,6 +107,15 @@
     $('corpo').innerHTML = visibili.map(l => {
       const celle = stato.colonne.map(c => {
         let v = esc(l.v[c]);
+        const t = tipo(c);
+        if (t === 'valutazione' && /^[1-5]$/.test(l.v[c])) {
+          v = `<span class="stelle" title="${v} su 5">${'★'.repeat(+l.v[c])}${'☆'.repeat(5 - l.v[c])}</span>`;
+        } else if (t === 'collegamento' && l.v[c]) {
+          const link = collegamento(l.v[c]);
+          if (link) v = `<a href="${esc(link)}" target="_blank" rel="noopener" title="${v}">${link.startsWith(D.base_documenti) ? 'apri il file' : 'apri'}</a>`;
+        } else if (t === 'testo_lungo' && l.v[c].length > 140) {
+          v = `<span title="${v}">${esc(l.v[c].slice(0, 130))}…</span>`;
+        }
         if (c === 'Titolo') {
           v = `<a href="${D.base_libro}${l.i}">${v}</a>`;
           const n = parseInt(l.v['N. voci con stesso titolo'], 10);
@@ -126,7 +147,8 @@
   function menuColonne() {
     $('menu-colonne').innerHTML = COL.map(c =>
       `<label><input type="checkbox" value="${esc(c)}"${stato.colonne.includes(c) ? ' checked' : ''}> ${esc(nome(c))}</label>`
-    ).join('') + '<button type="button" class="bottone piccolo" id="predefinite">Colonne di base</button>';
+    ).join('') + '<button type="button" class="bottone piccolo" id="predefinite">Colonne di base</button>' +
+      `<p class="menu-nota"><a href="${esc(D.url_colonne)}">Rinomina, nascondi o aggiungi colonne…</a></p>`;
   }
 
   function tutto() { intestazioni(); corpo(); salva(); }

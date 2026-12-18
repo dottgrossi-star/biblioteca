@@ -76,6 +76,22 @@ Se il programma è stato scaricato con `git clone`, l'aggiornamento fa `git pull
   il collegamento per correggere e il pulsante per scaricarlo in Excel e usarlo davanti agli scaffali.
 - **Copia di sicurezza** del file prima di ogni modifica (le ultime 60, in *Impostazioni*).
 
+## Colonne di ciascuna biblioteca
+
+In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue colonne:
+
+- **nascondere** quelle che non servono (Autore, Titolo, Editore, ISBN, Anno, Lingua e Pagine ci sono sempre);
+  una colonna nascosta non perde i dati;
+- **cambiare il nome** con cui compaiono (per esempio «Posizione» → «Dove si trova»); nel file Excel le colonne di
+  sempre mantengono il loro nome;
+- **aggiungerne di nuove**, di tipo testo, testo lungo, sì/no, valutazione da 1 a 5, scelta da un elenco, data,
+  numero o collegamento (indirizzo internet, DOI o file PDF/ePub copiato nella cartella `documenti` della
+  biblioteca). Nel file Excel stanno dopo le colonne di sempre (dalla colonna R).
+
+Senza la colonna Inventario il programma non propone numeri e i controlli riguardano solo gli ISBN.
+Creando una biblioteca si può partire dal modello «Biblioteca personale (libri e articoli)»: senza inventario,
+con tipo, rivista, volume e numero, DOI, argomento, letto, valutazione, sinossi/tema e versione elettronica.
+
 ## Il numero di inventario
 
 È «progressivo-anno»: il progressivo non ricomincia mai (nel 2012 è stato inventariato il fondo

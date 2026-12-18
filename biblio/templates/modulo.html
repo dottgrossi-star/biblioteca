@@ -1,20 +1,44 @@
 {% extends "base.html" %}
 {% block titolo %}{{ 'Nuovo acquisto' if nuovo else libro['Titolo'] }} – Biblioteca{% endblock %}
-{% set etichette = {'Data': 'Anno (Data)', 'Npag': 'Pagine (Npag)', 'Note 1': 'Note 1 (es. «Op. orig. …»)',
-                    'Note 2': 'Note 2 (es. «Traduzione a cura di …»)', 'Tipo relazione': 'Tipo relazione (titoli uguali)'} %}
-{% macro campo(nome, classe='') %}
+{% macro campo(d) %}
+  {% set nome = d.c %}
   {% set v = libro[nome] or '' %}
-  <label class="campo {{ classe }}">
-    <span>{{ etichette.get(nome, nome) }}</span>
-    {% if nome in ('Note 1', 'Note 2') %}
-      <textarea name="{{ nome }}" rows="2">{{ v }}</textarea>
-    {% elif nome == 'Tipo relazione' %}
+  <label class="campo {{ d.classe }}">
+    <span>{{ d.etichetta }}</span>
+    {% if d.tipo == 'testo_lungo' %}
+      <textarea name="{{ nome }}" rows="{{ 2 if nome in ('Note 1', 'Note 2') else 4 }}">{{ v }}</textarea>
+    {% elif d.tipo == 'relazione' %}
       <select name="{{ nome }}">
         <option value="">(automatico)</option>
         {% for t in tipi_relazione %}<option {{ 'selected' if v == t }}>{{ t }}</option>{% endfor %}
       </select>
+    {% elif d.tipo == 'si_no' %}
+      <select name="{{ nome }}">
+        <option value="">—</option>
+        <option {{ 'selected' if v == 'sì' }}>sì</option><option {{ 'selected' if v == 'no' }}>no</option>
+      </select>
+    {% elif d.tipo == 'valutazione' %}
+      <select name="{{ nome }}">
+        <option value="">—</option>
+        {% for n in range(1, 6) %}<option value="{{ n }}" {{ 'selected' if v == n|string }}>{{ '★' * n }}{{ '☆' * (5 - n) }} ({{ n }})</option>{% endfor %}
+      </select>
+    {% elif d.tipo == 'elenco' %}
+      <select name="{{ nome }}">
+        <option value="">—</option>
+        {% for t in d.valori %}<option {{ 'selected' if v == t }}>{{ t }}</option>{% endfor %}
+        {% if v and v not in d.valori %}<option selected>{{ v }}</option>{% endif %}
+      </select>
+    {% elif d.tipo == 'data' %}
+      <input type="date" name="{{ nome }}" value="{{ v }}">
+    {% elif d.tipo == 'collegamento' %}
+      <input name="{{ nome }}" value="{{ v }}" placeholder="indirizzo internet (https://…), DOI, oppure scegli un file qui sotto" autocomplete="off">
+      <span class="riga-documento">
+        <input type="file" name="{{ nome }}__file" accept=".pdf,.epub,.mobi,.azw,.azw3,.djvu,.doc,.docx,.rtf,.odt,.txt,.html,.md">
+        {% if v %}{% set link = collegamento(v) %}{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">Apri</a>{% endif %}{% endif %}
+      </span>
     {% else %}
-      <input name="{{ nome }}" value="{{ v }}" {% if nome in suggerimenti %}list="lista-{{ nome|replace(' ', '') }}"{% endif %}
+      <input name="{{ nome }}" value="{{ v }}" {% if nome in suggerimenti %}list="lista-{{ loop_id(nome) }}"{% endif %}
+             {% if d.tipo == 'numero' %}inputmode="numeric"{% endif %}
              {% if nome == 'Titolo' %}required{% endif %} autocomplete="off">
     {% endif %}
   </label>
@@ -27,7 +51,7 @@
 </div>
 
 {% if ultimo %}
-  <p class="nota">Ultimo inserito: «{{ ultimo['Titolo'] }}» – {{ ultimo['Autore'] or '' }}, inv. {{ ultimo['Inventario'] }}.</p>
+  <p class="nota">Ultimo inserito: «{{ ultimo['Titolo'] }}» – {{ ultimo['Autore'] or '' }}{% if conf.usa('Inventario') %}, inv. {{ ultimo['Inventario'] or 'da assegnare' }}{% endif %}.</p>
 {% endif %}
 
 {% if nuovo %}
@@ -66,32 +90,21 @@
 {% for e in errori %}<div class="avviso errore">{{ e }}</div>{% endfor %}
 {% for a in avvisi %}<div class="avviso attenzione">{{ a }}</div>{% endfor %}
 
-<form method="post" class="scheda" id="scheda">
+<form method="post" class="scheda" id="scheda" enctype="multipart/form-data">
   {% if not nuovo %}<input type="hidden" name="firma" value="{{ firma }}">{% endif %}
   <div class="griglia">
-    {{ campo('Autore', 'largo') }}
-    {{ campo('Titolo', 'largo') }}
-    {{ campo('Editore', 'largo') }}
-    {{ campo('ISBN') }}
-    {{ campo('Data') }}
-    {{ campo('Npag') }}
-    {{ campo('Lingua') }}
-    {{ campo('Serie') }}
-    {{ campo('Posizione', 'importante') }}
-    {{ campo('Inventario', 'importante') }}
-    {% if nuovo %}<p class="nota largo-nota">Il numero di inventario è proposto dal programma (il progressivo successivo e
-      l'anno in corso): puoi scriverne un altro o lasciarlo vuoto e completarlo dopo.</p>{% endif %}
-    {{ campo('Dispnbl') }}
-    {{ campo('Note 1', 'largo') }}
-    {{ campo('Note 2', 'largo') }}
-    {{ campo('Tipo relazione', 'largo') }}
+    {% for d in campi %}
+      {{ campo(d) }}
+      {% if d.c == 'Inventario' and nuovo %}<p class="nota largo-nota">Il numero di inventario è proposto dal programma (il progressivo successivo e
+        l'anno in corso): puoi scriverne un altro o lasciarlo vuoto e completarlo dopo.</p>{% endif %}
+    {% endfor %}
   </div>
   {% if not nuovo and originale['N. voci con stesso titolo'] > 1 %}
     <p class="nota">Altre voci con lo stesso titolo: {{ originale['Altre voci collegate'] }}</p>
   {% endif %}
 
   {% for nome, valori in suggerimenti.items() %}
-    <datalist id="lista-{{ nome|replace(' ', '') }}">{% for v in valori %}<option value="{{ v }}">{% endfor %}</datalist>
+    <datalist id="lista-{{ loop_id(nome) }}">{% for v in valori %}<option value="{{ v }}">{% endfor %}</datalist>
   {% endfor %}
 
   <div class="azioni">
