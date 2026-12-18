@@ -45,7 +45,8 @@
         <label class="bottone">📖 Foto del libro<input type="file" accept="image/*" multiple id="foto-libro" hidden></label>
       </div>
       <div id="camera" hidden>
-        <video id="video" playsinline muted></video>
+        <div class="inquadratura"><video id="video" playsinline muted></video><div class="mirino"></div></div>
+        <p class="nota" id="consiglio-camera">Avvicina il codice a barre finché riempie il riquadro, tenendolo dritto e fermo. Se resta sfocato allontanalo un poco: le fotocamere dei computer non mettono a fuoco da vicino.</p>
         <button type="button" class="bottone" id="ferma-camera">Chiudi la fotocamera</button>
       </div>
       <div id="esito" class="esito" hidden></div>

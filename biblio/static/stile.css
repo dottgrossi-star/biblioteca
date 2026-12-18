@@ -55,7 +55,11 @@ table.catalogo { width: 100%; border-collapse: collapse; background: #fff; borde
 .isbn label { display: block; font-size: 13px; color: var(--tenue); margin-bottom: 4px; }
 .pulsanti-foto { display: flex; gap: 8px; flex-wrap: wrap; }
 #camera { margin-top: 12px; }
-#video { width: 100%; max-width: 480px; border-radius: 8px; background: #000; display: block; margin-bottom: 8px; }
+.inquadratura { position: relative; width: 100%; max-width: 560px; margin-bottom: 8px; }
+#video { width: 100%; border-radius: 8px; background: #000; display: block; }
+#video.specchio { transform: scaleX(-1); }
+.mirino { position: absolute; left: 15%; right: 15%; top: 30%; bottom: 30%; border: 3px solid rgba(255,255,255,.85);
+  border-radius: 6px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
 .esito { margin-top: 12px; overflow: hidden; }
 .esito p { margin: 0 0 8px; }
 .esito.errore > p { color: var(--errore); }

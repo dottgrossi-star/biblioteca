@@ -26,7 +26,7 @@ from . import sincronizzazione as S
 QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
-VERSIONE_APP = "6"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+VERSIONE_APP = "7"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
 FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
