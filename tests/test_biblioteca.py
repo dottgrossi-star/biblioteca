@@ -858,3 +858,66 @@ def test_pagina_dispositivi_dal_mac_mostra_il_codice_qr(client, dati):
     # aperta dal telefono non serve il codice
     pagina = client.get("/dispositivi", base_url="http://192.168.1.20:8100").get_data(as_text=True)
     assert "<svg" not in pagina
+
+
+# ---------------------------------------------------------------- più libri insieme
+
+def test_eliminare_piu_libri(client, dati):
+    libri = C.leggi_libri(str(dati / "catalogo.xlsx"))
+    scelti = [[0, C.firma_libro(libri[0])], [5, C.firma_libro(libri[5])]]
+    r = client.post("/libri/elimina", data={"scelti": __import__("json").dumps(scelti)})
+    assert r.status_code == 302
+    dopo = C.leggi_libri(str(dati / "catalogo.xlsx"))
+    assert len(dopo) == 39 and libri[0]["Titolo"] not in [l["Titolo"] for l in dopo]
+    assert "Eliminati 2 libri" in client.get("/").get_data(as_text=True)
+    # firma vecchia: non si elimina niente
+    client.post("/libri/elimina", data={"scelti": __import__("json").dumps([[0, "vecchia"]])})
+    assert len(C.leggi_libri(str(dati / "catalogo.xlsx"))) == 39
+
+
+def test_spostare_libri_in_altra_biblioteca(client, dati):
+    import json
+    cat1 = client.application.extensions["biblioteche"].catalogo("1")
+    cat1.aggiungi_colonna("Argomento", "testo")
+    cat1.aggiungi_colonna("Versione elettronica", "collegamento")
+    (dati / "documenti").mkdir()
+    (dati / "documenti" / "libro.pdf").write_bytes(b"%PDF prova")
+    libri = cat1.libri()
+    libri[1]["Argomento"] = "sogni"
+    libri[1]["Versione elettronica"] = "documenti/libro.pdf"
+    C.scrivi_libri(str(dati / "catalogo.xlsx"), libri, configurazione=cat1.configurazione())
+    libri = cat1.libri()
+
+    client.post("/biblioteche/aggiungi", data={"nome": "Casa"})
+    client.post("/nuovo-catalogo", data={})
+    anno = __import__("datetime").date.today().year
+    client.post("/nuovo", data={"Titolo": "Già a casa", "Inventario": libri[2]["Inventario"], "conferma": "1"})
+    client.get("/biblioteca/1")
+    pagina = client.get("/").get_data(as_text=True)
+    assert "Sposta in" in pagina and ">Casa</option>" in pagina
+
+    scelti = [[i, C.firma_libro(libri[i])] for i in (1, 2, 3)]
+    r = client.post("/libri/sposta", data={"scelti": json.dumps(scelti), "destinazione": "2", "inventario": "tieni"})
+    assert r.status_code == 302
+    messaggio = client.get("/").get_data(as_text=True)
+    assert "Spostati 3 libri" in messaggio and "Argomento" in messaggio and "senza numero" in messaggio
+    restano = C.leggi_libri(str(dati / "catalogo.xlsx"))
+    assert len(restano) == 38
+    casa_cat = client.application.extensions["biblioteche"].catalogo("2")
+    casa = {l["Titolo"]: l for l in casa_cat.libri()}
+    assert len(casa) == 4
+    l1 = casa[libri[1]["Titolo"]]
+    assert l1["Argomento"] == "sogni" and l1["Inventario"] == libri[1]["Inventario"]
+    assert l1["Versione elettronica"] == "documenti/libro.pdf"
+    assert (dati / "biblioteche" / "2" / "documenti" / "libro.pdf").read_bytes() == b"%PDF prova"
+    assert casa[libri[2]["Titolo"]]["Inventario"] is None                     # numero già usato a casa
+    assert casa_cat.configurazione().tipo("Versione elettronica") == "collegamento"
+
+    # di nuovo indietro, con numeri nuovi della biblioteca di arrivo
+    client.get("/biblioteca/2")
+    casa_libri = casa_cat.libri()
+    k = next(i for i, l in enumerate(casa_libri) if l["Titolo"] == libri[3]["Titolo"])
+    client.post("/libri/sposta", data={"scelti": json.dumps([[k, C.firma_libro(casa_libri[k])]]),
+                                       "destinazione": "1", "inventario": "nuovi"})
+    tornato = next(l for l in C.leggi_libri(str(dati / "catalogo.xlsx")) if l["Titolo"] == libri[3]["Titolo"])
+    assert tornato["Inventario"] == C.prossimo_inventario(restano)

@@ -142,3 +142,17 @@ table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
 .dal-telefono .qr svg { display: block; width: 190px; height: 190px; background: #fff; }
 .dal-telefono .indirizzo { font-size: 18px; padding: 2px 6px; }
 @media (max-width: 640px) { .dal-telefono { flex-direction: column; align-items: flex-start; } }
+
+/* scelta di più libri */
+.catalogo .casella { width: 28px; text-align: center; padding-left: 6px; padding-right: 2px; cursor: pointer; }
+.catalogo .casella input { width: auto; margin: 0; cursor: pointer; }
+.catalogo tr.scelto { background: #f6e9d9; }
+.barra-scelti { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+  box-shadow: 0 4px 18px rgba(0,0,0,.18); max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  background: #fbf3ef; border: 1px solid #c9a79c; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.barra-scelti form { margin: 0; }
+.barra-scelti label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+.barra-scelti select { width: auto; }
+.barra-scelti[hidden], .barra-scelti label[hidden] { display: none; }
+@media (min-width: 900px) { .barra-scelti { flex-wrap: nowrap; white-space: nowrap; } }
+.contenitore-tabella { margin-bottom: 90px; }   /* le ultime righe non restano sotto la barra dei libri scelti */

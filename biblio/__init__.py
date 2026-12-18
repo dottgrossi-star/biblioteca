@@ -106,11 +106,61 @@ def create_app(cartella_dati=None):
     def elenco():
         libri = cat.libri()
         conf = cat.configurazione()
-        return render_template("elenco.html", n=len(libri), colonne=conf.visibili,
+        altre = [{"id": b["id"], "nome": b["nome"], "inventario": bibl.catalogo(b["id"]).configurazione().usa("Inventario")}
+                 for b in bibl.elenco() if b["id"] != corrente_id() and bibl.catalogo(b["id"]).esiste()]
+        return render_template("elenco.html", n=len(libri), colonne=conf.visibili, altre_biblioteche=altre,
+                               firme=[C.firma_libro(l) for l in libri],
                                descrizione_colonne=[d for d in conf.descrizione() if d["visibile"]],
                                predefinite=conf.vista_predefinita(),
                                righe=[[i] + [l.get(c) for c in conf.visibili] for i, l in enumerate(libri)],
                                evidenzia=request.args.get("evidenzia", type=int))
+
+    def voci_scelte():
+        try:
+            voci = json.loads(request.form.get("scelti") or "[]")
+            return [(int(i), str(f)) for i, f in voci]
+        except (ValueError, TypeError):
+            abort(400)
+
+    def elenco_titoli(titoli, quanti=3):
+        nomi = ", ".join(f"«{t}»" for t in titoli[:quanti])
+        return nomi + (f" e altri {len(titoli) - quanti}" if len(titoli) > quanti else "")
+
+    @app.route("/libri/elimina", methods=["POST"])
+    def elimina_scelti():
+        try:
+            tolti = cat.elimina_molti(voci_scelte())
+        except C.CatalogoCambiato as e:
+            flash(str(e) + " Nessun libro è stato eliminato.", "errore")
+            return redirect(url_for("elenco"))
+        n = len(tolti)
+        flash(f"{'Eliminato' if n == 1 else f'Eliminati {n} libri:'} {elenco_titoli([l['Titolo'] for l in tolti])}. "
+              "Il catalogo di prima resta tra le copie di sicurezza (Impostazioni).")
+        return redirect(url_for("elenco"))
+
+    @app.route("/libri/sposta", methods=["POST"])
+    def sposta_scelti():
+        voce = bibl.trova(request.form.get("destinazione") or "")
+        if not voce or voce["id"] == corrente_id() or not bibl.catalogo(voce["id"]).esiste():
+            flash("Scegli la biblioteca in cui spostare i libri (deve avere già un catalogo).", "errore")
+            return redirect(url_for("elenco"))
+        try:
+            esito = cat.sposta_in(bibl.catalogo(voce["id"]), voci_scelte(),
+                                  nuovi_numeri=request.form.get("inventario") == "nuovi")
+        except C.CatalogoCambiato as e:
+            flash(str(e) + " Nessun libro è stato spostato.", "errore")
+            return redirect(url_for("elenco"))
+        n = esito["n"]
+        msg = (f"{'Spostato' if n == 1 else f'Spostati {n} libri'} in «{voce['nome']}»: "
+               f"{elenco_titoli(esito['titoli'])}.")
+        if esito["colonne"]:
+            msg += f" In «{voce['nome']}» sono state aggiunte le colonne {', '.join(esito['colonne'])}."
+        if esito["senza_numero"]:
+            msg += (f" {esito['senza_numero']} {'libro aveva' if esito['senza_numero'] == 1 else 'libri avevano'} un "
+                    f"numero di inventario già usato in «{voce['nome']}»: sono senza numero, da assegnare "
+                    "(Controlli → Senza numero di inventario).")
+        flash(msg)
+        return redirect(url_for("elenco"))
 
     @app.route("/vista.xlsx", methods=["POST"])
     def vista_excel():

@@ -76,6 +76,14 @@ Se il programma è stato scaricato con `git clone`, l'aggiornamento fa `git pull
   il collegamento per correggere e il pulsante per scaricarlo in Excel e usarlo davanti agli scaffali.
 - **Copia di sicurezza** del file prima di ogni modifica (le ultime 60, in *Impostazioni*).
 
+## Più libri insieme: eliminare o spostare
+
+Nel Catalogo le caselle a sinistra scelgono più libri (quella in alto sceglie tutti i libri mostrati, anche con i
+filtri; con il tasto Maiuscole si sceglie un intervallo). In basso compare una barra per **eliminarli** o
+**spostarli in un'altra biblioteca**. Spostando, le colonne aggiunte compilate vengono aggiunte anche nell'altra
+biblioteca, i file collegati (PDF…) vengono copiati, e per il numero di inventario si sceglie se tenere quello
+attuale o dare i numeri nuovi della biblioteca di arrivo. Prima di ogni modifica resta una copia di sicurezza.
+
 ## Colonne di ciascuna biblioteca
 
 In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue colonne:

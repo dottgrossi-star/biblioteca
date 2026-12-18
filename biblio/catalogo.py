@@ -573,6 +573,81 @@ class Catalogo:
                 libri.insert(posizione_inserimento(libri, libro), libro)
             self._salva(libri, motivo)
 
+    def _scelti(self, libri, voci):
+        """Gli indici dei libri scelti, dopo aver controllato che nessuno sia cambiato nel frattempo."""
+        indici = []
+        for indice, firma in voci:
+            self._controlla(libri, indice, firma)
+            if indice not in indici:
+                indici.append(indice)
+        if not indici:
+            raise CatalogoCambiato("Nessun libro scelto.")
+        return sorted(indici)
+
+    def elimina_molti(self, voci):
+        """Elimina più libri ([(indice, firma)]) con un solo salvataggio. Restituisce i libri eliminati."""
+        with self._lock:
+            libri = self.libri()
+            indici = self._scelti(libri, voci)
+            tolti = [libri[i] for i in indici]
+            for i in reversed(indici):
+                del libri[i]
+            self._salva(libri, "eliminazione")
+            return tolti
+
+    def sposta_in(self, altro, voci, nuovi_numeri=False):
+        """Sposta più libri in un'altra biblioteca.
+
+        - le colonne aggiunte compilate che l'altra biblioteca non ha vengono aggiunte anche lì (nessun dato perso);
+        - i file collegati (cartella documenti) vengono copiati nella cartella dell'altra biblioteca;
+        - numero di inventario: con nuovi_numeri si dà il primo numero libero dell'altra biblioteca; altrimenti si
+          tiene, ma se lì è già usato il libro resta senza numero (da assegnare, vedi Controlli).
+        Restituisce un riassunto per il messaggio.
+        """
+        from . import colonne as K
+        primo, secondo = sorted([self, altro], key=lambda c: c.percorso)
+        with primo._lock, secondo._lock:
+            libri = self.libri()
+            indici = self._scelti(libri, voci)
+            scelti = [dict(libri[i]) for i in indici]
+            conf_mia, conf_altra = self.configurazione(), altro.configurazione()
+            # colonne aggiunte da portare con sé
+            nuove = [a for a in conf_mia.aggiunte
+                     if a["nome"] not in conf_altra.tutte and any(l.get(a["nome"]) for l in scelti)]
+            if nuove:
+                def cambia(dati, _libri):
+                    dati["aggiunte"].extend(dict(a) for a in nuove)
+                altro._cambia_colonne(cambia, "colonne")
+                conf_altra = altro.configurazione()
+            # file collegati
+            for l in scelti:
+                for c in conf_mia.extra:
+                    tipo, nome = K.collegamento(l.get(c))
+                    if conf_mia.tipo(c) == "collegamento" and tipo == "documento":
+                        l[c] = _copia_documento(self.cartella, altro.cartella, nome) or l[c]
+                l["Tipo relazione"] = None          # le relazioni tra titoli dipendono dal catalogo
+            # numeri di inventario
+            presenti = altro.libri()
+            senza_numero = 0
+            if conf_altra.usa("Inventario"):
+                riferimento = list(presenti)
+                usati = {(x.get("Inventario") or "").strip() for x in presenti}
+                for l in scelti:
+                    if nuovi_numeri:
+                        l["Inventario"] = prossimo_inventario(riferimento)
+                    elif (l.get("Inventario") or "").strip() in usati and l.get("Inventario"):
+                        l["Inventario"] = None
+                        senza_numero += 1
+                    riferimento.append(l)
+                    usati.add((l.get("Inventario") or "").strip())
+            # prima si scrive nella biblioteca di arrivo, poi si toglie da questa
+            altro.aggiungi_molti(scelti, "arrivati")
+            for i in reversed(indici):
+                del libri[i]
+            self._salva(libri, "spostati")
+            return {"n": len(scelti), "colonne": [a["nome"] for a in nuove], "senza_numero": senza_numero,
+                    "titoli": [l.get("Titolo") for l in scelti]}
+
     def modifica(self, indice, firma, libro):
         with self._lock:
             libri = self.libri()
@@ -606,6 +681,28 @@ class Catalogo:
             os.makedirs(os.path.dirname(os.path.abspath(self.percorso)), exist_ok=True)
             shutil.copy2(percorso_nuovo, self.percorso)
             self._cache = None
+
+
+def _copia_documento(da, a, nome):
+    """Copia documenti/nome da una cartella di biblioteca all'altra; restituisce il nuovo valore del campo."""
+    from . import colonne as K
+    origine = os.path.join(da, K.CARTELLA_DOCUMENTI, nome)
+    if not os.path.isfile(origine) or ".." in nome.replace("\\", "/").split("/"):
+        return None
+    cartella = os.path.join(a, K.CARTELLA_DOCUMENTI)
+    os.makedirs(cartella, exist_ok=True)
+    base, est = os.path.splitext(os.path.basename(nome))
+    nuovo, n = base + est, 1
+    while os.path.exists(os.path.join(cartella, nuovo)):
+        destinazione = os.path.join(cartella, nuovo)
+        if os.path.getsize(destinazione) == os.path.getsize(origine):
+            with open(destinazione, "rb") as x, open(origine, "rb") as y:
+                if x.read() == y.read():
+                    return f"{K.CARTELLA_DOCUMENTI}/{nuovo}"      # lo stesso file c'è già
+        n += 1
+        nuovo = f"{base}_{n}{est}"
+    shutil.copy2(origine, os.path.join(cartella, nuovo))
+    return f"{K.CARTELLA_DOCUMENTI}/{nuovo}"
 
 
 def firma_libro(l):

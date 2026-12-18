@@ -68,14 +68,18 @@
   }
 
   // ------------------------------------------------------------ disegno
+  // libri scelti con le caselle (indici nel file)
+  const scelti = new Set();
+  let ultimoScelto = null;
+
   function intestazioni() {
-    $('intestazioni').innerHTML = stato.colonne.map(c => {
+    $('intestazioni').innerHTML = '<th class="casella"><input type="checkbox" id="scegli-tutti" title="Scegli tutti i libri mostrati"></th>' + stato.colonne.map(c => {
       const k = stato.ordine.findIndex(o => o.c === c);
       let segno = '';
       if (k >= 0) segno = `<span class="freccia">${stato.ordine[k].giu ? '▼' : '▲'}${stato.ordine.length > 1 ? k + 1 : ''}</span>`;
       return `<th data-c="${esc(c)}" class="ordinabile${k >= 0 ? ' ordinata' : ''}" title="Ordina per ${esc(nome(c))}">${esc(nome(c))}${segno}</th>`;
     }).join('');
-    $('filtri-colonne').innerHTML = stato.colonne.map(c => {
+    $('filtri-colonne').innerHTML = '<th class="casella"></th>' + stato.colonne.map(c => {
       const f = stato.filtri[c] || '';
       if (A_TENDINA.includes(c)) {
         return `<th><select data-c="${esc(c)}" class="${f ? 'attivo' : ''}"><option value="">tutte</option>` +
@@ -123,7 +127,9 @@
         }
         return `<td${c === 'Inventario' ? ' class="nowrap"' : ''}>${v}</td>`;
       }).join('');
-      return `<tr id="libro-${l.i}" data-i="${l.i}"${l.i === D.evidenzia ? ' class="evidenziato"' : ''}>${celle}</tr>`;
+      const classi = [l.i === D.evidenzia ? 'evidenziato' : '', scelti.has(l.i) ? 'scelto' : ''].filter(Boolean).join(' ');
+      return `<tr id="libro-${l.i}" data-i="${l.i}"${classi ? ` class="${classi}"` : ''}><td class="casella">` +
+        `<input type="checkbox" data-scegli="${l.i}"${scelti.has(l.i) ? ' checked' : ''} aria-label="Scegli"></td>${celle}</tr>`;
     }).join('');
     const n = visibili.length;
     $('conteggio').textContent = n === libri.length ? `${n} ${n === 1 ? 'libro' : 'libri'}`
@@ -131,6 +137,27 @@
     $('nessuno').hidden = n > 0;
     $('descrizione-ordine').textContent = descrizione();
     $('azzera').hidden = !stato.ordine.length && !filtri.length && !stato.cerca;
+    mostraScelti();
+  }
+
+  function mostraScelti() {
+    const n = scelti.size;
+    $('barra-scelti').hidden = !n;
+    const mostrati = visibili.filter(l => scelti.has(l.i)).length;
+    $('n-scelti').textContent = `${n} ${n === 1 ? 'libro scelto' : 'libri scelti'}` +
+      (mostrati < n ? ` (${n - mostrati} non mostrati dai filtri)` : '');
+    const tutti = $('scegli-tutti');
+    if (tutti) {
+      tutti.checked = visibili.length > 0 && mostrati === visibili.length;
+      tutti.indeterminate = mostrati > 0 && mostrati < visibili.length;
+    }
+  }
+
+  function voci() { return JSON.stringify([...scelti].sort((a, b) => a - b).map(i => [i, D.firme[i]])); }
+  const titolo = i => (libri.find(l => l.i === i) || {v: {}}).v.Titolo || '';
+  function elencoScelti() {
+    const t = [...scelti].slice(0, 5).map(i => '«' + titolo(i) + '»');
+    return t.join('\n') + (scelti.size > 5 ? `\n… e altri ${scelti.size - 5}` : '');
   }
 
   function descrizione() {
@@ -155,7 +182,7 @@
 
   // ------------------------------------------------------------ eventi
   $('intestazioni').addEventListener('click', e => {
-    const th = e.target.closest('th'); if (!th) return;
+    const th = e.target.closest('th'); if (!th || !th.dataset.c) return;     // la casella «tutti» non ordina
     const c = th.dataset.c, k = stato.ordine.findIndex(o => o.c === c);
     if (e.shiftKey) {                                         // aggiunge (o cambia) una colonna di ordinamento
       if (k < 0) stato.ordine.push({c, giu: false});
@@ -194,8 +221,56 @@
   });
   $('corpo').addEventListener('click', e => {
     if (e.target.closest('a')) return;
+    const casella = e.target.closest('td.casella');
+    if (casella) {
+      const box = casella.querySelector('input');
+      if (e.target !== box) box.checked = !box.checked;
+      const i = Number(box.dataset.scegli);
+      // con Maiuscole: tutto l'intervallo dall'ultimo scelto, nell'ordine mostrato
+      let gruppo = [i];
+      if (e.shiftKey && ultimoScelto !== null) {
+        const a = visibili.findIndex(l => l.i === ultimoScelto), b = visibili.findIndex(l => l.i === i);
+        if (a >= 0 && b >= 0) gruppo = visibili.slice(Math.min(a, b), Math.max(a, b) + 1).map(l => l.i);
+      }
+      for (const k of gruppo) {
+        if (box.checked) scelti.add(k); else scelti.delete(k);
+        const riga = document.getElementById('libro-' + k);
+        if (riga) { riga.classList.toggle('scelto', box.checked); riga.querySelector('td.casella input').checked = box.checked; }
+      }
+      ultimoScelto = i;
+      mostraScelti();
+      return;
+    }
     const r = e.target.closest('tr'); if (r) location.href = D.base_libro + r.dataset.i;
   });
+  $('intestazioni').addEventListener('change', e => {
+    if (e.target.id !== 'scegli-tutti') return;
+    for (const l of visibili) { if (e.target.checked) scelti.add(l.i); else scelti.delete(l.i); }
+    corpo();
+  });
+  $('deseleziona').addEventListener('click', () => { scelti.clear(); corpo(); });
+  $('modulo-elimina').addEventListener('submit', e => {
+    const n = scelti.size;
+    if (!confirm(`Eliminare ${n === 1 ? 'questo libro' : 'questi ' + n + ' libri'} dal catalogo?\n\n${elencoScelti()}\n\n` +
+      'Il catalogo di prima resta tra le copie di sicurezza.')) { e.preventDefault(); return; }
+    e.target.elements.scelti.value = voci();
+  });
+  const sposta = $('modulo-sposta');
+  if (sposta) {
+    const aggiornaInventario = () => {
+      const opz = sposta.elements.destinazione.selectedOptions[0];
+      sposta.querySelector('.scelta-inventario').hidden = !(opz && opz.dataset.inventario);
+    };
+    sposta.elements.destinazione.addEventListener('change', aggiornaInventario);
+    aggiornaInventario();
+    sposta.addEventListener('submit', e => {
+      const n = scelti.size, dove = sposta.elements.destinazione.selectedOptions[0].textContent;
+      if (!confirm(`Spostare ${n === 1 ? 'questo libro' : 'questi ' + n + ' libri'} in «${dove}»?\n\n${elencoScelti()}`)) {
+        e.preventDefault(); return;
+      }
+      sposta.elements.scelti.value = voci();
+    });
+  }
   $('scarica-vista').addEventListener('click', () => {
     const m = $('modulo-vista');
     m.elements.colonne.value = JSON.stringify(stato.colonne);

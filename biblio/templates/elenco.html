@@ -21,9 +21,34 @@
     <button type="button" class="bottone piccolo" id="scarica-vista">Scarica questa vista in Excel</button>
   </span>
 </div>
-<p class="nota">Clic sul nome di una colonna per ordinare (un altro clic inverte, un terzo toglie); con il tasto
+<p class="nota">Con le caselle a sinistra si scelgono più libri (quella in alto sceglie tutti quelli mostrati, anche filtrati;
+  con il tasto Maiuscole si sceglie un intervallo) per eliminarli o spostarli in un'altra biblioteca. Clic sul nome di una colonna per ordinare (un altro clic inverte, un terzo toglie); con il tasto
   Maiuscole premuto si aggiunge una seconda colonna di ordinamento. Sotto i nomi si filtra colonna per colonna.
   Il file Excel del catalogo resta ordinato per autore e titolo.</p>
+
+<div class="barra-scelti" id="barra-scelti" hidden>
+  <strong id="n-scelti"></strong>
+  {% if altre_biblioteche %}
+  <form method="post" action="{{ url_for('sposta_scelti') }}" id="modulo-sposta" class="in-linea">
+    <input type="hidden" name="scelti">
+    <label>Sposta in
+      <select name="destinazione" required>
+        {% for b in altre_biblioteche %}<option value="{{ b.id }}" data-inventario="{{ 1 if b.inventario else '' }}">{{ b.nome }}</option>{% endfor %}
+      </select></label>
+    <label class="scelta-inventario">numeri di inventario:
+      <select name="inventario">
+        <option value="tieni">tieni quelli attuali</option>
+        <option value="nuovi">nuovi, della biblioteca di arrivo</option>
+      </select></label>
+    <button class="bottone piccolo">Sposta</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('elimina_scelti') }}" id="modulo-elimina">
+    <input type="hidden" name="scelti">
+    <button class="bottone piccolo pericolo">Elimina</button>
+  </form>
+  <button type="button" class="bottone piccolo" id="deseleziona">Togli la selezione</button>
+</div>
 
 <div class="contenitore-tabella">
 <table class="catalogo" id="tabella">
@@ -39,7 +64,7 @@
 {% endblock %}
 {% block script %}
 <script id="dati-catalogo" type="application/json">{{ {"colonne": colonne, "righe": righe, "evidenzia": evidenzia,
-  "campi": descrizione_colonne, "predefinite": predefinite,
+  "campi": descrizione_colonne, "predefinite": predefinite, "firme": firme,
   "base_documenti": url_for('documento', nome='x')[:-1], "url_colonne": url_for('impostazioni_colonne'),
   "biblioteca": biblioteca_corrente.id if biblioteca_corrente else "1",
   "base_libro": url_for('libro', indice=0)[:-1]}|tojson }}</script>
