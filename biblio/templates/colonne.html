@@ -24,10 +24,8 @@
           <td>
             {% if d.aggiunta %}
               <input type="text" name="nome-{{ d.c }}" value="{{ d.c }}" maxlength="40" aria-label="Nome di {{ d.c }}">
-              {% if d.tipo == 'elenco' %}
-                <div class="valori"><input type="text" name="valori-{{ d.c }}" value="{{ d.valori|join(', ') }}"
-                  aria-label="Voci dell'elenco di {{ d.c }}" title="Le voci dell'elenco, separate da virgole"></div>
-              {% endif %}
+              <div class="valori" {% if d.tipo != 'elenco' %}hidden{% endif %}><input type="text" name="valori-{{ d.c }}" value="{{ d.valori|join(', ') }}"
+                placeholder="Voci dell'elenco, separate da virgole" aria-label="Voci dell'elenco di {{ d.c }}"></div>
             {% else %}
               <input type="text" name="nome-{{ d.c }}" value="{{ d.nome if d.nome != predefiniti.get(d.c, d.c) else '' }}"
                      placeholder="{{ predefiniti.get(d.c, d.c) }}" maxlength="40" aria-label="Nome di {{ d.c }}">
@@ -43,7 +41,10 @@
           </td>
           <td class="centro"><input type="checkbox" name="vista" value="{{ d.c }}" {{ 'checked' if d.visibile and d.c in vista }}
               aria-label="{{ d.nome }} nella tabella del catalogo"></td>
-          <td class="tenue">{{ tipi[d.tipo].split(' (')[0] if d.aggiunta else '' }}</td>
+          <td>{% if d.aggiunta %}
+            <select name="tipo-{{ d.c }}" class="tipo-aggiunta" aria-label="Tipo di {{ d.c }}">
+              {% for k, t in tipi.items() %}<option value="{{ k }}" {{ 'selected' if k == d.tipo }}>{{ t.split(' (')[0] }}</option>{% endfor %}
+            </select>{% endif %}</td>
           <td class="tenue nowrap">{{ compilate[d.c] }} {{ 'libro' if compilate[d.c] == 1 else 'libri' }}</td>
           <td>
             {% if d.aggiunta and not compilate[d.c] %}
@@ -74,7 +75,8 @@
   <form method="post" class="in-linea aggiungi-colonna">
     <input type="hidden" name="azione" value="aggiungi">
     <input name="nome" placeholder="Nome (es. Prestato a)" maxlength="40" required>
-    <select name="tipo" id="tipo-colonna">
+    <select name="tipo" id="tipo-colonna" required>
+      <option value="" disabled selected>Scegli il tipo…</option>
       {% for k, t in tipi.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}
     </select>
     <input name="valori" id="valori-colonna" placeholder="Voci dell'elenco, separate da virgole" hidden>
@@ -102,5 +104,9 @@
 <script>
   const tipo = document.getElementById('tipo-colonna'), valori = document.getElementById('valori-colonna');
   tipo.addEventListener('change', () => { valori.hidden = tipo.value !== 'elenco'; valori.required = !valori.hidden; });
+  // cambiando il tipo di una colonna aggiunta in «elenco» compaiono le voci
+  document.querySelectorAll('select.tipo-aggiunta').forEach(sel => sel.addEventListener('change', () => {
+    sel.closest('tr').querySelector('.valori').hidden = sel.value !== 'elenco';
+  }));
 </script>
 {% endblock %}

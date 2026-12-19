@@ -259,3 +259,43 @@ def test_pacchetto_pages_gia_importato_si_riconosce(ambiente):
     client.post("/importa", data={"azione": "annulla"})
     voce = _analizza(client, dati, sorgente)["voci"][0]
     assert not voce["scelto"] and "già nella biblioteca" in voce["avvisi"][0]
+
+
+def test_colonna_collegamento_con_il_tipo_sbagliato(tmp_path):
+    """Una «Versione elettronica» aggiunta come testo: la pagina lo dice, e il tipo si cambia dalle Impostazioni."""
+    shutil.copy(os.path.join(QUI, "catalogo_prova.xlsx"), tmp_path / "catalogo.xlsx")
+    app = create_app(str(tmp_path))
+    app.testing = True
+    client = app.test_client()
+    pagina = " ".join(client.get("/importa").get_data(as_text=True).split())
+    assert "non ha una colonna di tipo «Collegamento»" in pagina
+    client.post("/impostazioni/colonne", data={"azione": "aggiungi", "nome": "Versione elettronica", "tipo": "testo"})
+    pagina = " ".join(client.get("/importa").get_data(as_text=True).split())
+    assert "«Versione elettronica»</strong> c'è, ma è di un altro tipo" in pagina
+    cat = app.extensions["biblioteche"].catalogo("1")
+    conf = cat.configurazione()
+    client.post("/impostazioni/colonne", data={"azione": "vista", "visibile": conf.visibili, "vista": conf.vista_predefinita(),
+                                               "tipo-Versione elettronica": "collegamento"})
+    assert cat.configurazione().tipo("Versione elettronica") == "collegamento"
+    pagina = " ".join(client.get("/importa").get_data(as_text=True).split())
+    assert "di un altro tipo" not in pagina and "non ha una colonna" not in pagina
+    assert len(cat.libri()) == 41
+
+    # un'altra biblioteca: l'avviso dice dove c'è la colonna
+    client.post("/biblioteche/aggiungi", data={"nome": "Casa"})
+    client.post("/nuovo-catalogo", data={})
+    assert "Ce l'ha invece «Biblioteca»" in " ".join(client.get("/importa").get_data(as_text=True).split())
+
+
+def test_cambiare_tipo_in_elenco_usa_le_voci_gia_scritte(tmp_path):
+    shutil.copy(os.path.join(QUI, "catalogo_prova.xlsx"), tmp_path / "catalogo.xlsx")
+    cat = C.Catalogo(str(tmp_path / "catalogo.xlsx"), str(tmp_path / "copie"))
+    cat.aggiungi_colonna("Formato", "testo")
+    cat.aggiungi(C.pulisci({"Titolo": "Uno", "Formato": "pdf"}, cat.configurazione()))
+    cat.aggiungi(C.pulisci({"Titolo": "Due", "Formato": "cartaceo"}, cat.configurazione()))
+    cat.modifica_colonna("Formato", tipo="elenco")
+    conf = cat.configurazione()
+    assert conf.tipo("Formato") == "elenco" and conf.valori("Formato") == ["cartaceo", "pdf"]
+    cat.modifica_colonna("Formato", tipo="testo")
+    assert cat.configurazione().tipo("Formato") == "testo"
+    assert {l["Titolo"]: l["Formato"] for l in cat.libri() if l.get("Formato")} == {"Uno": "pdf", "Due": "cartaceo"}

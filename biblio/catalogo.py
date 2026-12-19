@@ -480,19 +480,33 @@ class Catalogo:
         self._cambia_colonne(cambia, "colonna-aggiunta")
         return nome
 
-    def modifica_colonna(self, nome, nuovo_nome=None, valori=None):
-        """Cambia il nome di una colonna aggiunta (anche nel file Excel) e le voci di un elenco."""
+    def modifica_colonna(self, nome, nuovo_nome=None, valori=None, tipo=None):
+        """Cambia il nome di una colonna aggiunta (anche nel file Excel), il tipo e le voci di un elenco.
+
+        Il tipo sta solo in colonne.json: cambiarlo non tocca i dati già scritti.
+        """
         from . import colonne as K
         conf = self.configurazione()
         if nome not in conf.extra:
             raise K.ErroreColonne("Colonna non trovata.")
+        if tipo is not None and tipo not in K.TIPI:
+            raise K.ErroreColonne("Tipo di colonna sconosciuto.")
         nuovo_nome = K.nome_valido(nuovo_nome or nome, conf.extra, vecchio=nome)
         aggiunte = [dict(a) for a in conf.aggiunte]
         for a in aggiunte:
             if a["nome"] == nome:
                 a["nome"] = nuovo_nome
-                if a["tipo"] == "elenco" and valori is not None:
-                    a["valori"] = K.valori_elenco(valori) or a.get("valori") or []
+                a["tipo"] = tipo or a["tipo"]
+                if a["tipo"] == "elenco":
+                    voci = K.valori_elenco(valori) if valori is not None else []
+                    if not voci and not a.get("valori"):          # diventa un elenco: le voci già scritte
+                        voci = K.valori_elenco(sorted({l.get(nome) for l in self.libri() if l.get(nome)})
+                                               if self.esiste() else [])
+                    a["valori"] = voci or a.get("valori") or []
+                    if not a["valori"]:
+                        raise K.ErroreColonne(f"Scrivi le voci dell'elenco di «{nome}», separate da virgole.")
+                else:
+                    a.pop("valori", None)
 
         def cambia(dati, libri):
             dati["aggiunte"] = aggiunte

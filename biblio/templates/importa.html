@@ -6,8 +6,21 @@
 <div class="intestazione"><h1>Importa una cartella di PDF</h1></div>
 
 {% if not collegamento %}
-<div class="avviso errore">Questa biblioteca non ha una colonna di tipo collegamento (per esempio «Versione elettronica»),
-  dove scrivere il file di ogni voce: aggiungila in <a href="{{ url_for('impostazioni_colonne') }}">Impostazioni → Colonne</a>.</div>
+<div class="avviso errore">
+  {% if quasi %}
+    In {{ '«' ~ biblioteca_corrente.nome ~ '»' if biblioteca_corrente else 'questa biblioteca' }} la colonna
+    <strong>«{{ quasi }}»</strong> c'è, ma è di un altro tipo: per scriverci il file di ogni voce deve essere di tipo
+    <strong>«{{ nome_tipo }}»</strong>. Cambialo in <a href="{{ url_for('impostazioni_colonne') }}">Impostazioni → Colonne</a>
+    (colonna «Tipo», poi «Salva»): i dati già scritti restano.
+  {% else %}
+    {{ ('«' ~ biblioteca_corrente.nome ~ '»') if biblioteca_corrente else 'Questa biblioteca' }} non ha una colonna di tipo
+    «{{ nome_tipo }}» (per esempio «Versione elettronica»), dove scrivere il file di ogni voce: aggiungila in
+    <a href="{{ url_for('impostazioni_colonne') }}">Impostazioni → Colonne</a>, scegliendo il tipo «{{ nome_tipo }}».
+    {% if altre_con_collegamento %}<br>Ce l'ha invece {% for n in altre_con_collegamento %}«{{ n }}»{% if not loop.last %} e {% endif %}{% endfor %}:
+      se volevi importare lì, sceglila dal menu in alto a sinistra.{% endif %}
+  {% endif %}
+  {% if voci %}Le proposte già preparate restano: dopo la correzione torna qui e premi «Importa i file scelti».{% endif %}
+</div>
 {% endif %}
 
 {% if not voci and not in_corso %}

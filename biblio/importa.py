@@ -425,6 +425,12 @@ def colonna_collegamento(conf):
     return next((c for c in conf.extra if conf.tipo(c) == "collegamento"), None)
 
 
+def colonna_quasi_collegamento(conf):
+    """Una colonna aggiunta che dal nome sembra il collegamento al file, ma ha un altro tipo (es. «Testo breve»)."""
+    return next((c for c in conf.extra if conf.tipo(c) != "collegamento" and
+                 re.search(r"versione elettronica|collegament|link|pdf|file|e-?book|document", c, re.I)), None)
+
+
 def voce_catalogo(conf, campi, valore_file, estensione):
     libro = C.libro_vuoto(conf.extra)
     for c in CAMPI:

@@ -343,6 +343,9 @@ def create_app(cartella_dati=None):
         return render_template("importa.html", stato=stato, in_corso=I.in_corso(cartella_bibl),
                                cartella=request.args.get("cartella") or stato.get("cartella") or "",
                                dal_computer=dal_computer(), collegamento=I.colonna_collegamento(conf),
+                               quasi=I.colonna_quasi_collegamento(conf), nome_tipo=CO.TIPI["collegamento"].split(" (")[0],
+                               altre_con_collegamento=[b["nome"] for b in bibl.elenco() if b["id"] != corrente_id()
+                                                       and I.colonna_collegamento(bibl.catalogo(b["id"]).configurazione())],
                                tipi=conf.valori("Tipo") or ["Libro", "Articolo", "Capitolo di libro"],
                                argomenti=C.valori_frequenti(libri, "Argomento") if "Argomento" in conf.extra else [],
                                **comuni())
@@ -627,11 +630,13 @@ def create_app(cartella_dati=None):
                     for c in conf.tutte:
                         n = " ".join((request.form.get("nome-" + c) or "").split())[:40]
                         if c in conf.extra:
-                            if n and n != c:
-                                c = cat.modifica_colonna(c, n, request.form.get("valori-" + c))
-                            elif (conf.tipo(c) == "elenco" and request.form.get("valori-" + c) is not None
-                                  and CO.valori_elenco(request.form["valori-" + c]) != conf.valori(c)):
-                                cat.modifica_colonna(c, c, request.form["valori-" + c])
+                            tipo = request.form.get("tipo-" + c)
+                            tipo = tipo if tipo in CO.TIPI else conf.tipo(c)
+                            valori = request.form.get("valori-" + c)
+                            voci_cambiate = (tipo == "elenco" and valori is not None
+                                             and CO.valori_elenco(valori) != conf.valori(c))
+                            if (n and n != c) or tipo != conf.tipo(c) or voci_cambiate:
+                                cat.modifica_colonna(c, n or c, valori if tipo == "elenco" else None, tipo=tipo)
                         elif n and n != CO.NOMI_PREDEFINITI.get(c, c):
                             nomi[c] = n
                     visibili = set(request.form.getlist("visibile"))
