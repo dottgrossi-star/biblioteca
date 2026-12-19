@@ -19,6 +19,7 @@ from . import catalogo as C
 from . import colonne as CO
 from . import controlli as K
 from . import foto as F
+from . import importa as I
 from . import ricerca_isbn as R
 from . import rete
 from . import sincronizzazione as S
@@ -275,6 +276,76 @@ def create_app(cartella_dati=None):
     @app.route("/documenti/<path:nome>")
     def documento(nome):
         return send_from_directory(cartella_documenti(), nome)
+
+    # ------------------------------------------------------------ importa una cartella di PDF
+
+    def dal_computer():
+        return request.remote_addr in ("127.0.0.1", "::1")
+
+    @app.route("/importa", methods=["GET", "POST"])
+    def importa():
+        cartella_bibl = bibl.cartella(corrente_id())
+        if request.method == "POST":
+            azione = request.form.get("azione")
+            if azione == "scegli":
+                if not dal_computer():
+                    abort(403)
+                scelta = I.scegli_cartella()
+                return redirect(url_for("importa", cartella=scelta or request.form.get("cartella") or ""))
+            if azione == "analizza":
+                cartella = (request.form.get("cartella") or "").strip()
+                if not cartella or not os.path.isdir(os.path.expanduser(cartella)):
+                    flash("Questa cartella non c'è: scegline un'altra.", "errore")
+                    return redirect(url_for("importa", cartella=cartella))
+                if os.path.abspath(os.path.expanduser(cartella)).startswith(os.path.abspath(dati)):
+                    flash("Questa è una cartella della Biblioteca: scegli una cartella dove hai i tuoi PDF.", "errore")
+                    return redirect(url_for("importa"))
+                editori = C.valori_frequenti(cat.libri(), "Editore")
+                if not I.avvia_analisi(cartella_bibl, cartella, editori, cartella_documenti()):
+                    flash("C'è già un'analisi in corso.", "errore")
+                return redirect(url_for("importa"))
+            stato = I.leggi_stato(cartella_bibl)
+            if azione == "annulla":
+                I.scrivi_stato(cartella_bibl, {})
+                return redirect(url_for("importa"))
+            voci = stato.get("voci") or []
+            for v in voci:                                        # le correzioni fatte nella pagina
+                n = str(v["id"])
+                v["scelto"] = request.form.get(f"scelto-{n}") == "1"
+                for c in I.CAMPI:
+                    if f"{c}-{n}" in request.form:
+                        v["proposta"][c] = " ".join(request.form.get(f"{c}-{n}", "").split())
+            I.scrivi_stato(cartella_bibl, stato)
+            if azione == "importa":
+                if I.in_corso(cartella_bibl):
+                    flash("Aspetta che l'analisi finisca.", "errore")
+                    return redirect(url_for("importa"))
+                scelte = [v for v in voci if v["scelto"] and v["proposta"].get("Titolo")]
+                senza = [v["file"] for v in voci if v["scelto"] and not v["proposta"].get("Titolo")]
+                if senza:
+                    flash("Senza titolo, non importati: " + ", ".join(senza), "errore")
+                fatte, errori = I.importa(cat, cartella_documenti(), scelte, sposta=request.form.get("modo") == "sposta")
+                for e in errori:
+                    flash(e, "errore")
+                importati = {v["id"] for v, _ in fatte}
+                stato["voci"] = [v for v in voci if v["id"] not in importati]
+                I.scrivi_stato(cartella_bibl, stato if stato["voci"] else {})
+                if fatte:
+                    flash(f"Importati {len(fatte)} documenti nel catalogo"
+                          f"{' (originali spostati)' if request.form.get('modo') == 'sposta' else ''}.")
+            return redirect(url_for("importa"))
+        stato = I.leggi_stato(cartella_bibl)
+        conf = cat.configurazione()
+        libri = cat.libri()
+        for v in stato.get("voci") or []:
+            v["nome_nuovo"] = I.nome_file(v["proposta"], os.path.splitext(v["percorso"])[1])
+            v["doppioni"] = [l.get("Titolo") for _, l, _ in C.possibili_doppioni(libri, v["proposta"])][:2]
+        return render_template("importa.html", stato=stato, in_corso=I.in_corso(cartella_bibl),
+                               cartella=request.args.get("cartella") or stato.get("cartella") or "",
+                               dal_computer=dal_computer(), collegamento=I.colonna_collegamento(conf),
+                               tipi=conf.valori("Tipo") or ["Libro", "Articolo", "Capitolo di libro"],
+                               argomenti=C.valori_frequenti(libri, "Argomento") if "Argomento" in conf.extra else [],
+                               **comuni())
 
     # ------------------------------------------------------------ inserimento automatico
 

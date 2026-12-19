@@ -1,0 +1,141 @@
+"""Importa una cartella di PDF: riconoscimento, revisione, nomi dei file, catalogo (dati inventati)."""
+import os
+import shutil
+
+import pytest
+
+from biblio import catalogo as C
+from biblio import create_app
+from biblio import importa as I
+from biblio import ricerca_isbn as R
+
+QUI = os.path.dirname(__file__)
+
+
+def pdf(percorso, testo="", titolo=None, autore=None):
+    """Un PDF minimo con una riga di testo (e, se servono, titolo e autore interni)."""
+    from pypdf import PdfReader, PdfWriter
+    flusso = f"BT /F1 10 Tf 40 700 Td ({testo}) Tj ET".encode("latin-1")
+    oggetti = [b"<< /Type /Catalog /Pages 2 0 R >>",
+               b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+               b"/Resources << /Font << /F1 5 0 R >> >> >>",
+               b"<< /Length %d >>\nstream\n" % len(flusso) + flusso + b"\nendstream",
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    dati, posizioni = b"%PDF-1.4\n", []
+    for n, o in enumerate(oggetti, 1):
+        posizioni.append(len(dati))
+        dati += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+    xref = len(dati)
+    dati += b"xref\n0 %d\n0000000000 65535 f \n" % (len(oggetti) + 1)
+    dati += b"".join(b"%010d 00000 n \n" % p for p in posizioni)
+    dati += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(oggetti) + 1, xref)
+    os.makedirs(os.path.dirname(percorso), exist_ok=True)
+    with open(percorso, "wb") as f:
+        f.write(dati)
+    if titolo or autore:
+        w = PdfWriter(clone_from=PdfReader(percorso))
+        w.add_metadata({"/Title": titolo or "", "/Author": autore or ""})
+        with open(percorso, "wb") as f:
+            w.write(f)
+
+
+CROSSREF = {"message": {"type": "journal-article", "title": ["The lived time: a study"], "container-title": ["Rivista Inventata"],
+                        "author": [{"family": "Prima", "given": "Anna Maria"}, {"family": "Seconda", "given": "Bea"}],
+                        "issued": {"date-parts": [[2001, 5]]}, "volume": "12", "issue": "3", "page": "45-67"}}
+
+
+@pytest.fixture
+def ambiente(tmp_path, monkeypatch):
+    dati = tmp_path / "dati"
+    dati.mkdir()
+    shutil.copy(os.path.join(QUI, "catalogo_prova.xlsx"), dati / "catalogo.xlsx")
+    app = create_app(str(dati))
+    app.testing = True
+    app.extensions["biblioteche"].catalogo("1").applica_modello("personale")
+    chiamate = []
+
+    def rete(url):
+        chiamate.append(url)
+        if "crossref" in url and "10.1234/inventato.5" in url:
+            return CROSSREF
+        raise OSError("rete assente")
+    monkeypatch.setattr(R, "_get_json", rete)
+    sorgente = tmp_path / "APPROFONDIMENTI"
+    pdf(str(sorgente / "Psichiatria" / "scansione 003.pdf"), "Journal of Tests. doi: 10.1234/INVENTATO.5. Abstract")
+    pdf(str(sorgente / "Filosofia" / "x.pdf"), "testo senza codici", titolo="Fenomenologia del corpo", autore="Mario Rossi")
+    pdf(str(sorgente / "Filosofia" / "Bianchi 1999 - Il sogno e la veglia.pdf"), "niente")
+    (sorgente / "Filosofia" / "appunti.xyz").write_text("non è un documento")
+    return app, app.test_client(), dati, sorgente, chiamate
+
+
+def _analizza(client, dati, sorgente):
+    client.post("/importa", data={"azione": "analizza", "cartella": str(sorgente)})
+    I._lavori[str(dati)].join(10)
+    return I.leggi_stato(str(dati))
+
+
+def test_riconosce_rivede_e_importa(ambiente):
+    app, client, dati, sorgente, chiamate = ambiente
+    stato = _analizza(client, dati, sorgente)
+    voci = {v["file"]: v for v in stato["voci"]}
+    assert set(voci) == {"Filosofia/Bianchi 1999 - Il sogno e la veglia.pdf", "Filosofia/x.pdf", "Psichiatria/scansione 003.pdf"}
+    art = voci["Psichiatria/scansione 003.pdf"]
+    assert art["fonte"] == "DOI" and art["proposta"]["Autore"] == "Prima A. M. Seconda B."
+    assert art["proposta"]["Titolo"] == "THE LIVED TIME: A study" and art["proposta"]["Data"] == "2001"
+    assert art["proposta"]["Rivista"] == "Rivista Inventata" and art["proposta"]["Volume e numero"] == "12(3), pp. 45-67"
+    assert art["proposta"]["Argomento"] == "Psichiatria" and art["proposta"]["Tipo"] == "Articolo"
+    interno = voci["Filosofia/x.pdf"]["proposta"]
+    assert (interno["Titolo"], interno["Autore"], voci["Filosofia/x.pdf"]["fonte"]) == ("FENOMENOLOGIA DEL CORPO", "Rossi M.", "PDF")
+    dal_nome = voci["Filosofia/Bianchi 1999 - Il sogno e la veglia.pdf"]
+    assert dal_nome["proposta"]["Autore"] == "Bianchi" and dal_nome["proposta"]["Data"] == "1999"
+    assert any("nome del file" in a for a in dal_nome["avvisi"])
+
+    pagina = client.get("/importa").get_data(as_text=True)
+    assert "Prima e Seconda 2001 - The lived time.pdf" in pagina and "riconosciuto da: DOI" in pagina
+
+    # correzione e importazione (copia): il file senza spunta resta fuori
+    modulo = {"azione": "importa", "modo": "copia",
+              f"scelto-{art['id']}": "1", f"scelto-{voci['Filosofia/x.pdf']['id']}": "1",
+              f"Data-{voci['Filosofia/x.pdf']['id']}": "1985", f"Tipo-{voci['Filosofia/x.pdf']['id']}": "Libro"}
+    client.post("/importa", data=modulo)
+    documenti = sorted(os.listdir(dati / "documenti"))
+    assert documenti == ["Prima e Seconda 2001 - The lived time.pdf", "Rossi 1985 - Fenomenologia del corpo.pdf"]
+    assert (sorgente / "Psichiatria" / "scansione 003.pdf").exists()          # copiato, non spostato
+    libri = {l["Titolo"]: l for l in C.leggi_libri(dati / "catalogo.xlsx")}
+    l = libri["THE LIVED TIME: A study"]
+    assert l["Versione elettronica"] == "documenti/Prima e Seconda 2001 - The lived time.pdf"
+    assert (l["Posizione"], l["Tipo"], l["Argomento"], l["DOI"]) == ("Mac", "Articolo", "Psichiatria", "10.1234/inventato.5")
+    assert libri["FENOMENOLOGIA DEL CORPO"]["Data"] == "1985"
+    # resta da rivedere solo il file non scelto
+    assert [v["file"] for v in I.leggi_stato(str(dati))["voci"]] == ["Filosofia/Bianchi 1999 - Il sogno e la veglia.pdf"]
+
+    # una seconda analisi riconosce i file già entrati e non li sceglie; spostando, l'originale sparisce
+    client.post("/importa", data={"azione": "annulla"})
+    stato = _analizza(client, dati, sorgente)
+    voci = {v["file"]: v for v in stato["voci"]}
+    assert not voci["Psichiatria/scansione 003.pdf"]["scelto"]
+    assert "già nella biblioteca" in voci["Psichiatria/scansione 003.pdf"]["avvisi"][0]
+    sogno = voci["Filosofia/Bianchi 1999 - Il sogno e la veglia.pdf"]["id"]
+    client.post("/importa", data={"azione": "importa", "modo": "sposta", f"scelto-{sogno}": "1"})
+    assert not (sorgente / "Filosofia" / "Bianchi 1999 - Il sogno e la veglia.pdf").exists()
+    assert (dati / "documenti" / "Bianchi 1999 - Il sogno e la veglia.pdf").exists()
+
+
+def test_cartella_della_biblioteca_rifiutata(ambiente):
+    app, client, dati, sorgente, _ = ambiente
+    r = client.post("/importa", data={"azione": "analizza", "cartella": str(dati)}, follow_redirects=True)
+    assert "cartella della Biblioteca" in r.get_data(as_text=True)
+
+
+def test_nomi_dei_file():
+    assert I.cognomi("Winnicott D. W.") == ["Winnicott"]
+    assert I.cognomi("De Martino E. Rossi M.") == ["De Martino", "Rossi"]
+    assert I.nome_file({"Autore": "Ammaniti M. e altri", "Data": "2010", "Titolo": "LA MENTE: Un'introduzione"}, ".PDF") \
+        == "Ammaniti et al. 2010 - La mente.pdf"
+    assert I.nome_file({"Autore": "Alfa B. Gamma D. Delta F.", "Titolo": "Tre/quattro?"}, ".pdf") == "Alfa et al. - Tre quattro.pdf"
+    assert I.nome_file({"Titolo": "Solo titolo"}, ".epub") == "Solo titolo.epub"
+    lungo = I.nome_file({"Autore": "Rossi M.", "Titolo": "parola " * 30}, ".pdf")
+    assert len(lungo) < 100
+    assert I.trova_doi("see https://doi.org/10.1000/ABC.12).") == "10.1000/abc.12"
+    assert I.da_nome_file("Rossi (2003) La cura.pdf") == {"Data": "2003", "Autore": "Rossi", "Titolo": "LA CURA"}

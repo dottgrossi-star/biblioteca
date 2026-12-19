@@ -84,6 +84,26 @@ filtri; con il tasto Maiuscole si sceglie un intervallo). In basso compare una b
 biblioteca, i file collegati (PDF…) vengono copiati, e per il numero di inventario si sceglie se tenere quello
 attuale o dare i numeri nuovi della biblioteca di arrivo. Prima di ogni modifica resta una copia di sicurezza.
 
+## Importa una cartella di PDF
+
+*Importa PDF* nel menu: si sceglie una cartella del Mac (con *Scegli…* o scrivendone il percorso), anche con
+sottocartelle tematiche, il cui nome diventa l'*Argomento*. Per ogni PDF o ePub la Biblioteca propone autore,
+anno, titolo e il resto, cercando in quest'ordine:
+
+- il **DOI** nelle prime pagine (quasi tutti gli articoli): i dati esatti arrivano da Crossref;
+- l'**ISBN** (i libri): dai cataloghi in rete, come per i nuovi acquisti;
+- il titolo e l'autore scritti **dentro il PDF**, se sensati;
+- il **nome del file** («Rossi 2001 - Titolo», «Rossi (2001) Titolo»…).
+
+Nella pagina di revisione si correggono le proposte e si tolgono i file da non importare; i file già presenti
+nella biblioteca (identici) sono segnalati e non scelti. Con *Importa i file scelti* ogni file entra nella
+cartella `documenti` con un nome uniforme, **«Cognome Anno - Titolo.pdf»** (due autori «Rossi e Bianchi», più di
+due «Rossi et al.», solo il titolo prima dei due punti), copiato o spostato a scelta: spostando, l'originale
+si toglie solo dopo che il catalogo è stato salvato. La voce va nel catalogo con *Dove si trova* «Mac», il
+*Formato* (se la colonna c'è) e il collegamento al file. Serve una colonna di tipo collegamento, come
+*Versione elettronica* del modello «Biblioteca personale». Le proposte restano salvate: si può chiudere
+la pagina e riprendere dopo.
+
 ## Colonne di ciascuna biblioteca
 
 In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue colonne:

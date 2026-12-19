@@ -156,3 +156,9 @@ table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
 .barra-scelti[hidden], .barra-scelti label[hidden] { display: none; }
 @media (min-width: 900px) { .barra-scelti { flex-wrap: nowrap; white-space: nowrap; } }
 .contenitore-tabella { margin-bottom: 90px; }   /* le ultime righe non restano sotto la barra dei libri scelti */
+.importa-voce.spento { opacity: .55; }
+.importa-testa { gap: 10px; }
+.importa-testa input[type=checkbox] { width: 20px; height: 20px; flex: none; min-width: 0; }
+.nota.attenzione { color: var(--attenzione); }
+.scelta-modo { display: flex; gap: 6px; align-items: center; margin-right: 18px; }
+.scelta-modo input { width: auto; flex: none; min-width: 0; }
