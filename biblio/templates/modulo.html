@@ -33,7 +33,7 @@
     {% elif d.tipo == 'collegamento' %}
       <input name="{{ nome }}" value="{{ v }}" placeholder="indirizzo internet (https://…), DOI, oppure scegli un file qui sotto" autocomplete="off">
       <span class="riga-documento">
-        <input type="file" name="{{ nome }}__file" accept=".pdf,.epub,.mobi,.azw,.azw3,.djvu,.doc,.docx,.rtf,.odt,.txt,.html,.md">
+        <input type="file" name="{{ nome }}__file" accept=".pdf,.epub,.mobi,.azw,.azw3,.djvu,.doc,.docx,.pages,.rtf,.odt,.txt,.html,.md">
         {% if v %}{% set link = collegamento(v) %}{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">Apri</a>{% endif %}{% endif %}
       </span>
     {% else %}

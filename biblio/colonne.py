@@ -34,7 +34,7 @@ TIPI = {
 }
 VISTA_PREDEFINITA = ["Autore", "Titolo", "Editore", "Data", "Posizione", "Inventario"]
 CARTELLA_DOCUMENTI = "documenti"
-ESTENSIONI_DOCUMENTI = {".pdf", ".epub", ".mobi", ".azw", ".azw3", ".djvu", ".doc", ".docx", ".rtf", ".txt",
+ESTENSIONI_DOCUMENTI = {".pdf", ".epub", ".mobi", ".azw", ".azw3", ".djvu", ".doc", ".docx", ".pages", ".rtf", ".txt",
                         ".odt", ".html", ".htm", ".md"}
 
 MODELLI = {

@@ -12,9 +12,10 @@
 
 {% if not voci and not in_corso %}
 <form class="riquadro" method="post">
-  <p class="nota" style="margin-top:0">Scegli una cartella con articoli e libri in PDF (o ePub). Anche con sottocartelle tematiche:
+  <p class="nota" style="margin-top:0">Scegli una cartella con articoli e libri in PDF (o ePub, Word, Pages). Anche con sottocartelle tematiche:
     il nome della sottocartella diventa l'argomento. La Biblioteca prova a riconoscere ogni testo (dal DOI, dall'ISBN, dai dati
-    del PDF o dal nome del file); poi rivedi le proposte e confermi. Nulla viene toccato finché non premi «Importa».</p>
+    del PDF o dal nome del file; i documenti Pages di solito solo dal nome del file); poi rivedi le proposte e confermi.
+    Nulla viene toccato finché non premi «Importa».</p>
   <div class="in-linea">
     <input name="cartella" value="{{ cartella }}" placeholder="/Users/…/APPROFONDIMENTI/Psichiatria" aria-label="Cartella">
     {% if dal_computer %}<button class="bottone" name="azione" value="scegli">Scegli…</button>{% endif %}

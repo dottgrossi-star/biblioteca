@@ -179,3 +179,83 @@ def test_importato_e_poi_spostato_in_altra_biblioteca(tmp_path):
     assert intest[:16] == C.COLONNE and intest[16] is None                 # A:P di sempre, Q di appoggio
     assert {"Formato", "Versione elettronica"} <= set(intest[17:])          # aggiunte dalla R
     assert {"Formato", "Versione elettronica"} <= set(studio.configurazione().vista_predefinita())
+
+
+def _pages_file_unico(percorso, anteprima_pdf=None):
+    """Un documento Pages a file unico: uno zip con Index/, Metadata/ e l'anteprima (dati inventati)."""
+    import zipfile
+    os.makedirs(os.path.dirname(percorso), exist_ok=True)
+    with zipfile.ZipFile(percorso, "w") as z:
+        z.writestr("Index/Document.iwa", b"\x00contenuto inventato")
+        z.writestr("Metadata/Properties.plist", b"<plist/>")
+        z.writestr("preview.jpg", b"\xff\xd8jpeg")
+        if anteprima_pdf:
+            with open(anteprima_pdf, "rb") as f:
+                z.writestr("QuickLook/Preview.pdf", f.read())
+
+
+def _pages_pacchetto(cartella, anteprima_pdf=None):
+    """Un documento Pages salvato come pacchetto: una cartella che il Finder mostra come un file."""
+    os.makedirs(os.path.join(cartella, "Index"))
+    os.makedirs(os.path.join(cartella, "Metadata"))
+    with open(os.path.join(cartella, "Index", "Document.iwa"), "wb") as f:
+        f.write(b"\x00pacchetto inventato")
+    with open(os.path.join(cartella, "Metadata", "Properties.plist"), "wb") as f:
+        f.write(b"<plist/>")
+    with open(os.path.join(cartella, ".DS_Store"), "wb") as f:
+        f.write(b"finder")
+    if anteprima_pdf:
+        os.makedirs(os.path.join(cartella, "QuickLook"))
+        shutil.copy(anteprima_pdf, os.path.join(cartella, "QuickLook", "Preview.pdf"))
+
+
+def test_cartella_con_pdf_e_documenti_pages(ambiente, tmp_path):
+    import zipfile
+    app, client, dati, sorgente, chiamate = ambiente
+    _pages_file_unico(str(sorgente / "Clinica" / "Verdi 2020 - Il setting.pages"))
+    anteprima = str(tmp_path / "anteprima.pdf")
+    pdf(anteprima, "Journal of Tests. doi: 10.1234/INVENTATO.5. Abstract")
+    pacchetto = sorgente / "Clinica" / "appunti vecchi.pages"
+    _pages_pacchetto(str(pacchetto), anteprima)
+
+    stato = _analizza(client, dati, sorgente)
+    voci = {v["file"]: v for v in stato["voci"]}
+    # i PDF di prima e i due Pages; dentro il pacchetto non si entra
+    assert {"Clinica/Verdi 2020 - Il setting.pages", "Clinica/appunti vecchi.pages",
+            "Psichiatria/scansione 003.pdf"} <= set(voci)
+    assert not any("Index" in f or "Document.iwa" in f for f in voci)
+    unico = voci["Clinica/Verdi 2020 - Il setting.pages"]
+    assert unico["proposta"]["Autore"] == "Verdi" and unico["fonte"] == "nome del file"
+    assert unico["proposta"]["Argomento"] == "Clinica"
+    vecchio = voci["Clinica/appunti vecchi.pages"]                # riconosciuto dall'anteprima PDF interna
+    assert vecchio["fonte"] == "DOI" and vecchio["proposta"]["Data"] == "2001"
+
+    app.extensions["biblioteche"].catalogo("1").aggiungi_colonna("Formato", "elenco", "cartaceo, pdf, ebook, altro")
+    scelti = {f"scelto-{unico['id']}": "1", f"scelto-{vecchio['id']}": "1", f"Titolo-{vecchio['id']}": "Appunti vecchi"}
+    client.post("/importa", data={"azione": "importa", "modo": "sposta", **scelti})
+    cartella = dati / "documenti"
+    nomi = sorted(os.listdir(cartella))
+    assert nomi == ["Prima e Seconda 2001 - Appunti vecchi.pages", "Verdi 2020 - Il setting.pages"]
+    assert all((cartella / n).is_file() for n in nomi)            # in «documenti» solo file, niente cartelle
+    with zipfile.ZipFile(cartella / "Prima e Seconda 2001 - Appunti vecchi.pages") as z:
+        assert sorted(z.namelist()) == ["Index/Document.iwa", "Metadata/Properties.plist", "QuickLook/Preview.pdf"]
+        assert z.read("Index/Document.iwa") == b"\x00pacchetto inventato"
+    assert not pacchetto.exists() and not (sorgente / "Clinica" / "Verdi 2020 - Il setting.pages").exists()
+    libri = {l["Titolo"]: l for l in C.leggi_libri(dati / "catalogo.xlsx")}
+    l = libri["Appunti vecchi"]
+    assert l["Versione elettronica"] == "documenti/Prima e Seconda 2001 - Appunti vecchi.pages"
+    assert l["Posizione"] == "Mac" and l["Formato"] == "altro"      # nessun valore nuovo per la Cartella
+    assert client.get("/documenti/Verdi 2020 - Il setting.pages").status_code == 200
+
+
+def test_pacchetto_pages_gia_importato_si_riconosce(ambiente):
+    app, client, dati, sorgente, chiamate = ambiente
+    shutil.rmtree(sorgente)
+    pacchetto = sorgente / "Rossi 2010 - Note.pages"
+    _pages_pacchetto(str(pacchetto))
+    voce = _analizza(client, dati, sorgente)["voci"][0]
+    client.post("/importa", data={"azione": "importa", "modo": "copia", f"scelto-{voce['id']}": "1"})
+    assert os.listdir(dati / "documenti") == ["Rossi 2010 - Note.pages"]
+    client.post("/importa", data={"azione": "annulla"})
+    voce = _analizza(client, dati, sorgente)["voci"][0]
+    assert not voce["scelto"] and "già nella biblioteca" in voce["avvisi"][0]

@@ -87,7 +87,7 @@ attuale o dare i numeri nuovi della biblioteca di arrivo. Prima di ogni modifica
 ## Importa una cartella di PDF
 
 *Importa PDF* nel menu: si sceglie una cartella del Mac (con *Scegli…* o scrivendone il percorso), anche con
-sottocartelle tematiche, il cui nome diventa l'*Argomento*. Per ogni PDF o ePub la Biblioteca propone autore,
+sottocartelle tematiche, il cui nome diventa l'*Argomento*. Per ogni documento (PDF, ePub, Word, Pages…) la Biblioteca propone autore,
 anno, titolo e il resto, cercando in quest'ordine:
 
 - il **DOI** nelle prime pagine (quasi tutti gli articoli): i dati esatti arrivano da Crossref;
@@ -103,6 +103,13 @@ si toglie solo dopo che il catalogo è stato salvato. La voce va nel catalogo co
 *Formato* (se la colonna c'è) e il collegamento al file. Serve una colonna di tipo collegamento, come
 *Versione elettronica* del modello «Biblioteca personale». Le proposte restano salvate: si può chiudere
 la pagina e riprendere dopo.
+
+**Documenti Pages.** Entrano anche i file `.pages`. Il loro testo non si legge (salvo i documenti meno recenti,
+che contengono un'anteprima PDF), quindi di solito si riconoscono dal nome del file e il resto si completa nella
+revisione: per un riconoscimento migliore conviene esportarli prima in PDF (*File → Esporta in → PDF*). Un
+documento Pages salvato come «pacchetto» (una cartella che il Finder mostra come un file) entra in `documenti`
+nel formato a file unico di Pages, perché in `documenti` ci sono solo file. Il *Formato* è «altro», come per i
+file Word.
 
 ## Colonne di ciascuna biblioteca
 

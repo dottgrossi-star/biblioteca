@@ -1,4 +1,4 @@
-"""Importa una cartella di PDF (ed ePub…): riconosce i testi, li fa rivedere, li mette in catalogo e nella biblioteca.
+"""Importa una cartella di PDF (ed ePub, Word, Pages…): riconosce i testi, li fa rivedere, li mette in catalogo e nella biblioteca.
 
 1. Si sceglie una cartella del Mac (anche con sottocartelle tematiche: il nome della sottocartella diventa
    l'argomento).
@@ -18,7 +18,9 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
+import zipfile
 import unicodedata
 import urllib.parse
 
@@ -28,7 +30,7 @@ from . import ricerca_isbn as R
 
 FILE = "importazione.json"
 CAMPI = ["Autore", "Titolo", "Data", "Tipo", "Rivista", "Volume e numero", "Editore", "ISBN", "DOI", "Argomento"]
-FORMATI = {".pdf": "pdf", ".epub": "ebook", ".mobi": "ebook", ".azw": "ebook", ".azw3": "ebook"}
+FORMATI = {".pdf": "pdf", ".epub": "ebook", ".mobi": "ebook", ".azw": "ebook", ".azw3": "ebook"}   # gli altri: «altro»
 LUNGHEZZA_TITOLO = 70
 _lock = threading.Lock()
 _lavori = {}          # cartella della biblioteca -> thread di analisi in corso
@@ -80,10 +82,13 @@ def elenca(cartella):
     radice = os.path.abspath(os.path.expanduser(cartella))
     trovati = []
     for dove, cartelle, file in os.walk(radice):
-        cartelle[:] = sorted(c for c in cartelle if not c.startswith(".") and c != CO.CARTELLA_DOCUMENTI)
+        # un documento Pages salvato come «pacchetto» è una cartella: è un documento, non ci si entra
+        pacchetti = [c for c in cartelle if c.lower().endswith(".pages") and not c.startswith(".")]
+        cartelle[:] = sorted(c for c in cartelle if not c.startswith(".") and c != CO.CARTELLA_DOCUMENTI
+                             and c not in pacchetti)
         relativo = os.path.relpath(dove, radice)
         argomento = os.path.basename(radice) if relativo == "." else relativo.split(os.sep)[0]
-        for nome in sorted(file):
+        for nome in sorted(file + pacchetti):
             if nome.startswith(".") or os.path.splitext(nome)[1].lower() not in CO.ESTENSIONI_DOCUMENTI:
                 continue
             trovati.append((os.path.join(dove, nome), argomento))
@@ -100,6 +105,73 @@ def testo_pdf(percorso, pagine=2):
         return testo, {"titolo": str(info.get("/Title") or "").strip(), "autore": str(info.get("/Author") or "").strip()}
     except Exception:        # noqa: BLE001 - PDF protetti, rovinati, pypdf mancante: si va avanti col nome del file
         return "", {}
+
+
+# ---------------------------------------------------------------- documenti Pages
+
+def e_pacchetto(percorso):
+    return os.path.isdir(percorso)
+
+
+def pacchetto_in_file(pacchetto, destinazione):
+    """Un documento Pages «pacchetto» (una cartella) nel formato a file unico di Pages: lo zip del suo contenuto.
+
+    In «documenti» ci sono solo file (la Cartella Clinica li copia su iCloud per l'iPad). Lo zip è sempre uguale
+    per lo stesso pacchetto (date fisse, ordine fisso), così un pacchetto già importato si riconosce.
+    """
+    with zipfile.ZipFile(destinazione, "w", zipfile.ZIP_STORED) as z:
+        for dove, cartelle, file in os.walk(pacchetto):
+            cartelle.sort()
+            for nome in sorted(file):
+                if nome == ".DS_Store":
+                    continue
+                percorso = os.path.join(dove, nome)
+                info = zipfile.ZipInfo(os.path.relpath(percorso, pacchetto).replace(os.sep, "/"), (1980, 1, 1, 0, 0, 0))
+                info.external_attr = 0o644 << 16
+                with open(percorso, "rb") as f:
+                    z.writestr(info, f.read(), zipfile.ZIP_STORED)
+
+
+class come_file:
+    """Il percorso di un file da confrontare o copiare: il file stesso, o per un pacchetto Pages uno zip temporaneo."""
+
+    def __init__(self, percorso):
+        self.percorso, self.tmp = percorso, None
+
+    def __enter__(self):
+        if not e_pacchetto(self.percorso):
+            return self.percorso
+        fd, self.tmp = tempfile.mkstemp(suffix=".pages")
+        os.close(fd)
+        pacchetto_in_file(self.percorso, self.tmp)
+        return self.tmp
+
+    def __exit__(self, *errore):
+        if self.tmp and os.path.exists(self.tmp):
+            os.remove(self.tmp)
+
+
+def testo_pages(percorso):
+    """Il testo dell'anteprima PDF che i documenti Pages meno recenti contengono (QuickLook/Preview.pdf).
+
+    I documenti Pages recenti hanno solo un'immagine di anteprima: allora si riconoscono dal nome del file.
+    """
+    try:
+        if e_pacchetto(percorso):
+            anteprima = os.path.join(percorso, "QuickLook", "Preview.pdf")
+            return testo_pdf(anteprima)[0] if os.path.isfile(anteprima) else ""
+        with zipfile.ZipFile(percorso) as z:
+            if "QuickLook/Preview.pdf" not in z.namelist():
+                return ""
+            fd, tmp = tempfile.mkstemp(suffix=".pdf")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(z.read("QuickLook/Preview.pdf"))
+                return testo_pdf(tmp)[0]
+            finally:
+                os.remove(tmp)
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return ""
 
 
 # ---------------------------------------------------------------- riconoscimento
@@ -190,7 +262,12 @@ def da_nome_file(nome):
 def riconosci(percorso, argomento, editori=()):
     """La proposta per un file: campi del catalogo, da dove vengono e gli avvisi."""
     est = os.path.splitext(percorso)[1].lower()
-    testo, info = testo_pdf(percorso) if est == ".pdf" else ("", {})
+    if est == ".pdf":
+        testo, info = testo_pdf(percorso)
+    elif est == ".pages":
+        testo, info = testo_pages(percorso), {}
+    else:
+        testo, info = "", {}
     proposta, fonte, avvisi = {}, "nome del file", []
     doi, isbn = trova_doi(testo), trova_isbn(testo)
     if doi:
@@ -236,10 +313,13 @@ def avvia_analisi(cartella_bibl, cartella, editori=(), documenti=None):
         def lavora():
             gia = _impronte(documenti) if documenti else {}
             for n, (percorso, argomento) in enumerate(file):
-                voce = {"id": n, "percorso": percorso, "file": os.path.relpath(percorso, stato["cartella"]),
-                        "dimensione": os.path.getsize(percorso), "scelto": True, **riconosci(percorso, argomento, editori)}
-                uguale = gia.get((voce["dimensione"], _inizio(percorso)))
-                if uguale and _uguali(percorso, os.path.join(documenti, uguale)):
+                with come_file(percorso) as singolo:
+                    voce = {"id": n, "percorso": percorso, "file": os.path.relpath(percorso, stato["cartella"]),
+                            "dimensione": os.path.getsize(singolo), "scelto": True,
+                            **riconosci(percorso, argomento, editori)}
+                    uguale = gia.get((voce["dimensione"], _inizio(singolo)))
+                    uguale = uguale if uguale and _uguali(singolo, os.path.join(documenti, uguale)) else None
+                if uguale:
                     voce["scelto"] = False
                     voce["avvisi"].insert(0, f"Questo file è già nella biblioteca ({uguale}).")
                 stato["voci"].append(voce)
@@ -374,14 +454,15 @@ def importa(cat, documenti, voci, sposta=False):
     nuovi, fatte, errori = [], [], []
     for v in voci:
         origine = v["percorso"]
-        if not os.path.isfile(origine):
+        if not os.path.exists(origine):
             errori.append(f"{v['file']}: non c'è più nella cartella.")
             continue
         est = os.path.splitext(origine)[1]
-        nome, gia = nome_libero(documenti, nome_file(v["proposta"], est), origine)
         try:
-            if not gia:
-                shutil.copy2(origine, os.path.join(documenti, nome))
+            with come_file(origine) as singolo:            # un pacchetto Pages entra come file unico
+                nome, gia = nome_libero(documenti, nome_file(v["proposta"], est), singolo)
+                if not gia:
+                    shutil.copy2(singolo, os.path.join(documenti, nome))
         except OSError as e:
             errori.append(f"{v['file']}: {e.strerror or e}")
             continue
@@ -392,7 +473,10 @@ def importa(cat, documenti, voci, sposta=False):
     if sposta:
         for v, _ in fatte:
             try:
-                os.remove(v["percorso"])
+                if e_pacchetto(v["percorso"]):
+                    shutil.rmtree(v["percorso"])
+                else:
+                    os.remove(v["percorso"])
             except OSError as e:
                 errori.append(f"{v['file']}: importato, ma l'originale non si è potuto togliere ({e.strerror or e}).")
     return fatte, errori
