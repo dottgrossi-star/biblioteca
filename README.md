@@ -111,6 +111,17 @@ documento Pages salvato come «pacchetto» (una cartella che il Finder mostra co
 nel formato a file unico di Pages, perché in `documenti` ci sono solo file. Il *Formato* è «altro», come per i
 file Word.
 
+**Articoli: rivista, volume e numero, DOI.** I dati della pubblicazione vanno nelle colonne *Tipo* (Libro,
+Articolo, Capitolo di libro), *Rivista*, *Volume e numero* e *DOI* (con questi nomi le legge anche Cartella
+Clinica). Se fra i documenti importati ci sono articoli e la biblioteca non ha ancora queste colonne, la Biblioteca
+le aggiunge (dalla colonna R in poi, come tutte le colonne aggiunte) e compaiono nella scheda di ogni voce.
+
+**Completa i dati dei documenti già importati.** Nella stessa pagina, quando non c'è un'importazione in corso, il
+pulsante «Completa i dati» rilegge in sottofondo i file già in `documenti` a cui mancano tipo, rivista o DOI: se
+nel file c'è un DOI (o un ISBN) scrive nella scheda i dati che mancano. Riempie solo i campi vuoti (autore, titolo e
+quello che è già scritto non cambiano), non tocca i file né il loro nome, e salva il catalogo una volta sola, con
+la solita copia di sicurezza prima.
+
 ## Colonne di ciascuna biblioteca
 
 In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue colonne:
@@ -126,6 +137,8 @@ In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue c
 Senza la colonna Inventario il programma non propone numeri e i controlli riguardano solo gli ISBN.
 Creando una biblioteca si può partire dal modello «Biblioteca personale (libri e articoli)»: senza inventario,
 con tipo, rivista, volume e numero, DOI, argomento, letto, valutazione, sinossi/tema e versione elettronica.
+Il modello «Libri e articoli» aggiunge invece solo tipo, rivista, volume e numero e DOI, senza nascondere né
+rinominare niente: va bene per la biblioteca dello studio quando ci entrano anche articoli.
 
 ## Il numero di inventario
 

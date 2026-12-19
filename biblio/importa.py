@@ -446,16 +446,28 @@ def voce_catalogo(conf, campi, valore_file, estensione):
     return libro
 
 
-def importa(cat, documenti, voci, sposta=False):
+def ha_dati_di_pubblicazione(campi):
+    """Vero se la voce è un articolo o un capitolo, o ha rivista, numero o DOI."""
+    if any((campi.get(c) or "").strip() for c in ("Rivista", "Volume e numero", "DOI")):
+        return True
+    return (campi.get("Tipo") or "Libro").strip().lower() not in ("", "libro")
+
+
+def importa(cat, documenti, voci, sposta=False, aggiunte=None):
     """Mette in biblioteca le voci confermate. Restituisce (importate, errori).
 
     I file si copiano prima di scrivere il catalogo; gli originali si tolgono solo a catalogo salvato.
+    Se fra le voci ci sono articoli e mancano le colonne della pubblicazione (Tipo, Rivista,
+    Volume e numero, DOI), si aggiungono; i loro nomi finiscono nella lista «aggiunte».
     """
-    conf = cat.configurazione()
-    colonna = colonna_collegamento(conf)
-    if not colonna:
+    if not colonna_collegamento(cat.configurazione()):
         return [], ["Questa biblioteca non ha una colonna di tipo collegamento (per esempio «Versione elettronica»): "
                     "aggiungila in Impostazioni → Colonne, poi importa."]
+    if any(os.path.exists(v["percorso"]) and ha_dati_di_pubblicazione(v["proposta"]) for v in voci):
+        nuove = cat.aggiungi_colonne_pubblicazione()
+        if aggiunte is not None:
+            aggiunte.extend(nuove)
+    conf = cat.configurazione()
     os.makedirs(documenti, exist_ok=True)
     nuovi, fatte, errori = [], [], []
     for v in voci:
@@ -486,3 +498,100 @@ def importa(cat, documenti, voci, sposta=False):
             except OSError as e:
                 errori.append(f"{v['file']}: importato, ma l'originale non si è potuto togliere ({e.strerror or e}).")
     return fatte, errori
+
+
+# ---------------------------------------------------------------- completa i documenti già in catalogo
+
+# i campi che si possono riempire (solo se vuoti): autore e titolo restano sempre come sono
+DA_COMPLETARE = ["Tipo", "Rivista", "Volume e numero", "DOI", "Editore", "ISBN", "Data"]
+_completamenti = {}   # cartella della biblioteca -> {"totale", "fatti", "trovati", "aggiornati", "finito"}
+
+
+def dati_sicuri(percorso, editori=()):
+    """I dati di pubblicazione di un file, solo se riconosciuto con certezza (DOI o ISBN); altrimenti {}."""
+    est = os.path.splitext(percorso)[1].lower()
+    if est == ".pdf":
+        testo = testo_pdf(percorso)[0]
+    elif est == ".pages":
+        testo = testo_pages(percorso)
+    else:
+        return {}
+    doi = trova_doi(testo)
+    if doi:
+        try:
+            campi = da_crossref(doi)
+        except Exception:     # noqa: BLE001 - senza rete: il DOI almeno si conosce
+            campi = {"DOI": doi}
+        return {c: campi.get(c) or "" for c in DA_COMPLETARE if campi.get(c)}
+    isbn = trova_isbn(testo)
+    if isbn:
+        try:
+            campi, _ = R.cerca(isbn, editori)
+        except Exception:     # noqa: BLE001
+            campi = None
+        campi = dict(campi or {}, ISBN=isbn, Tipo="Libro")
+        return {c: campi.get(c) or "" for c in DA_COMPLETARE if campi.get(c)}
+    return {}
+
+
+def da_completare(libri, conf, documenti):
+    """[(collegamento, percorso del file)] dei documenti in catalogo a cui mancano dati di pubblicazione."""
+    colonne_link = [c for c in conf.extra if conf.tipo(c) == "collegamento"]
+    vuoti = [c for c in ("Tipo", "Rivista", "DOI") if c in conf.extra]
+    risultato, visti = [], set()
+    for libro in libri:
+        if vuoti and all((libro.get(c) or "").strip() for c in vuoti):
+            continue
+        for c in colonne_link:
+            genere, nome = CO.collegamento(libro.get(c))
+            if genere != "documento" or os.path.splitext(nome)[1].lower() not in (".pdf", ".pages"):
+                continue
+            percorso = os.path.join(documenti, nome)
+            if os.path.isfile(percorso) and libro[c] not in visti:
+                visti.add(libro[c])
+                risultato.append((libro[c], percorso))
+                break
+    return risultato
+
+
+def stato_completamento(cartella_bibl):
+    return _completamenti.get(cartella_bibl)
+
+
+def avvia_completamento(cat, cartella_bibl, documenti, editori=()):
+    """Rilegge in sottofondo i file già in «documenti» e riempie i dati di pubblicazione che mancano.
+
+    I file non si toccano (né il nome né il contenuto); nel catalogo si scrivono solo campi vuoti.
+    Restituisce le colonne aggiunte, o None se c'è già un completamento in corso.
+    """
+    with _lock:
+        attuale = _completamenti.get(cartella_bibl)
+        if attuale and not attuale["finito"]:
+            return None
+        aggiunte = cat.aggiungi_colonne_pubblicazione()
+        lista = da_completare(cat.libri(), cat.configurazione(), documenti)
+        stato = {"totale": len(lista), "fatti": 0, "trovati": 0, "aggiornati": 0, "finito": False, "errore": ""}
+        _completamenti[cartella_bibl] = stato
+
+        def lavora():
+            trovati = {}
+            try:
+                for collegamento, percorso in lista:
+                    try:
+                        campi = dati_sicuri(percorso, editori)
+                    except Exception:     # noqa: BLE001 - un file rovinato non ferma gli altri
+                        campi = {}
+                    if campi:
+                        trovati[collegamento] = campi
+                        stato["trovati"] += 1
+                    stato["fatti"] += 1
+                stato["aggiornati"] = cat.completa_documenti(trovati)
+            except Exception as e:     # noqa: BLE001
+                stato["errore"] = str(e)
+            finally:
+                stato["finito"] = True
+
+        t = threading.Thread(target=lavora, daemon=True)
+        t.start()
+        stato["_thread"] = t
+        return aggiunte

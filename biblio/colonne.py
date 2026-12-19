@@ -43,6 +43,17 @@ MODELLI = {
         "spiegazione": "le colonne di sempre, con numero di inventario e posizione sullo scaffale",
         "configurazione": {},
     },
+    "articoli": {
+        "titolo": "Libri e articoli",
+        "spiegazione": "le colonne di sempre, in più tipo (libro, articolo, capitolo), rivista, volume e numero e DOI, "
+                       "per i dati di pubblicazione degli articoli",
+        "configurazione": {"aggiunte": [
+            {"nome": "Tipo", "tipo": "elenco", "valori": ["Libro", "Articolo", "Capitolo di libro"]},
+            {"nome": "Rivista", "tipo": "testo"},
+            {"nome": "Volume e numero", "tipo": "testo"},
+            {"nome": "DOI", "tipo": "testo"},
+        ]},
+    },
     "personale": {
         "titolo": "Biblioteca personale (libri e articoli)",
         "spiegazione": "senza numero di inventario; in più tipo (libro, articolo, capitolo), rivista, volume e "
@@ -66,6 +77,10 @@ MODELLI = {
         },
     },
 }
+
+
+# le colonne dei dati di pubblicazione (con questi nomi le legge anche Cartella Clinica)
+PUBBLICAZIONE = ["Tipo", "Rivista", "Volume e numero", "DOI"]
 
 
 class ErroreColonne(ValueError):

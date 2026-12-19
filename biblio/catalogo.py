@@ -480,6 +480,23 @@ class Catalogo:
         self._cambia_colonne(cambia, "colonna-aggiunta")
         return nome
 
+    def aggiungi_colonne_pubblicazione(self):
+        """Aggiunge le colonne dei dati di pubblicazione (Tipo, Rivista, Volume e numero, DOI) che mancano.
+
+        Restituisce i nomi delle colonne aggiunte. I nomi sono quelli che legge anche Cartella Clinica.
+        """
+        from . import colonne as K
+        conf = self.configurazione()
+        presenti = {c.lower() for c in conf.tutte}
+        nuove = [dict(a) for a in K.modello("articoli")["aggiunte"] if a["nome"].lower() not in presenti]
+        if not nuove:
+            return []
+
+        def cambia(dati, libri):
+            dati["aggiunte"] = dati["aggiunte"] + nuove
+        self._cambia_colonne(cambia, "colonne")
+        return [a["nome"] for a in nuove]
+
     def modifica_colonna(self, nome, nuovo_nome=None, valori=None, tipo=None):
         """Cambia il nome di una colonna aggiunta (anche nel file Excel), il tipo e le voci di un elenco.
 
@@ -588,6 +605,35 @@ class Catalogo:
             for libro in nuovi:
                 libri.insert(posizione_inserimento(libri, libro), libro)
             self._salva(libri, motivo)
+
+    def completa_documenti(self, trovati):
+        """trovati: {valore del collegamento: {campo: valore}}. Riempie solo i campi vuoti (mai Autore e Titolo).
+
+        I libri si ritrovano dal collegamento, non dalla posizione: intanto il catalogo può essere cambiato.
+        Restituisce quanti libri sono cambiati.
+        """
+        if not trovati:
+            return 0
+        with self._lock:
+            conf = self.configurazione()
+            link = [c for c in conf.extra if conf.tipo(c) == "collegamento"]
+            libri = self.libri()
+            cambiati = 0
+            for libro in libri:
+                campi = next((trovati[libro[c]] for c in link if libro.get(c) in trovati), None)
+                if not campi:
+                    continue
+                prima = dict(libro)
+                for campo, valore in campi.items():
+                    if campo in ("Autore", "Titolo") or campo not in libro or not conf.usa(campo):
+                        continue
+                    if not str(libro.get(campo) or "").strip() and valore:
+                        libro[campo] = conf.normalizza(campo, valore)
+                if libro != prima:
+                    cambiati += 1
+            if cambiati:
+                self._salva(libri, "completamento")
+            return cambiati
 
     def _scelti(self, libri, voci):
         """Gli indici dei libri scelti, dopo aver controllato che nessuno sia cambiato nel frattempo."""

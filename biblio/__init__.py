@@ -304,6 +304,20 @@ def create_app(cartella_dati=None):
                 if not I.avvia_analisi(cartella_bibl, cartella, editori, cartella_documenti()):
                     flash("C'è già un'analisi in corso.", "errore")
                 return redirect(url_for("importa"))
+            if azione == "completa":
+                if not I.colonna_collegamento(cat.configurazione()):
+                    flash("Questa biblioteca non ha una colonna di tipo collegamento: non ci sono documenti da completare.",
+                          "errore")
+                    return redirect(url_for("importa"))
+                # al lavoro in sottofondo va il catalogo vero, non il «cat» legato alla richiesta
+                aggiunte = I.avvia_completamento(bibl.catalogo(corrente_id()), cartella_bibl, cartella_documenti(),
+                                                 C.valori_frequenti(cat.libri(), "Editore"))
+                if aggiunte is None:
+                    flash("Il completamento è già in corso.", "errore")
+                elif aggiunte:
+                    flash("Ho aggiunto al catalogo le colonne " + ", ".join(f"«{c}»" for c in aggiunte)
+                          + ": le trovi nella scheda di ogni documento.")
+                return redirect(url_for("importa"))
             stato = I.leggi_stato(cartella_bibl)
             if azione == "annulla":
                 I.scrivi_stato(cartella_bibl, {})
@@ -324,9 +338,14 @@ def create_app(cartella_dati=None):
                 senza = [v["file"] for v in voci if v["scelto"] and not v["proposta"].get("Titolo")]
                 if senza:
                     flash("Senza titolo, non importati: " + ", ".join(senza), "errore")
-                fatte, errori = I.importa(cat, cartella_documenti(), scelte, sposta=request.form.get("modo") == "sposta")
+                aggiunte = []
+                fatte, errori = I.importa(cat, cartella_documenti(), scelte,
+                                          sposta=request.form.get("modo") == "sposta", aggiunte=aggiunte)
                 for e in errori:
                     flash(e, "errore")
+                if aggiunte:
+                    flash("Per i dati degli articoli ho aggiunto al catalogo le colonne " + ", ".join(
+                        f"«{c}»" for c in aggiunte) + ": le trovi nella scheda di ogni documento.")
                 importati = {v["id"] for v, _ in fatte}
                 stato["voci"] = [v for v in voci if v["id"] not in importati]
                 I.scrivi_stato(cartella_bibl, stato if stato["voci"] else {})
@@ -341,6 +360,9 @@ def create_app(cartella_dati=None):
             v["nome_nuovo"] = I.nome_file(v["proposta"], os.path.splitext(v["percorso"])[1])
             v["doppioni"] = [l.get("Titolo") for _, l, _ in C.possibili_doppioni(libri, v["proposta"])][:2]
         return render_template("importa.html", stato=stato, in_corso=I.in_corso(cartella_bibl),
+                               completamento=I.stato_completamento(cartella_bibl),
+                               da_completare=len(I.da_completare(libri, conf, cartella_documenti()))
+                               if I.colonna_collegamento(conf) else 0,
                                cartella=request.args.get("cartella") or stato.get("cartella") or "",
                                dal_computer=dal_computer(), collegamento=I.colonna_collegamento(conf),
                                quasi=I.colonna_quasi_collegamento(conf), nome_tipo=CO.TIPI["collegamento"].split(" (")[0],

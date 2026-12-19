@@ -2,7 +2,8 @@
 {% block titolo %}Importa una cartella – Biblioteca{% endblock %}
 {% block contenuto %}
 {% set voci = stato.voci or [] %}
-{% if in_corso %}<meta http-equiv="refresh" content="3">{% endif %}
+{% set completa_in_corso = completamento and not completamento.finito %}
+{% if in_corso or completa_in_corso %}<meta http-equiv="refresh" content="3">{% endif %}
 <div class="intestazione"><h1>Importa una cartella di PDF</h1></div>
 
 {% if not collegamento %}
@@ -28,13 +29,39 @@
   <p class="nota" style="margin-top:0">Scegli una cartella con articoli e libri in PDF (o ePub, Word, Pages). Anche con sottocartelle tematiche:
     il nome della sottocartella diventa l'argomento. La Biblioteca prova a riconoscere ogni testo (dal DOI, dall'ISBN, dai dati
     del PDF o dal nome del file; i documenti Pages di solito solo dal nome del file); poi rivedi le proposte e confermi.
-    Nulla viene toccato finché non premi «Importa».</p>
+    Nulla viene toccato finché non premi «Importa».
+    Se fra i documenti ci sono articoli, i dati della pubblicazione (tipo, rivista, volume e numero, DOI) vanno nelle colonne
+    con questi nomi: se mancano, la Biblioteca le aggiunge.</p>
   <div class="in-linea">
     <input name="cartella" value="{{ cartella }}" placeholder="/Users/…/APPROFONDIMENTI/Psichiatria" aria-label="Cartella">
     {% if dal_computer %}<button class="bottone" name="azione" value="scegli">Scegli…</button>{% endif %}
     <button class="bottone primario" name="azione" value="analizza">Analizza</button>
   </div>
 </form>
+{% endif %}
+
+{% if collegamento and not voci and not in_corso %}
+<div class="riquadro">
+  <h2 style="margin-top:0">Dati di pubblicazione dei documenti già importati</h2>
+  {% if completa_in_corso %}
+    <p class="avviso attenzione">Rileggo i documenti: {{ completamento.fatti }} di {{ completamento.totale }}… (la pagina si aggiorna da sola)</p>
+  {% else %}
+    {% if completamento %}
+      <p class="avviso {{ 'errore' if completamento.errore else 'ok' }}">{% if completamento.errore %}Qualcosa non è andato: {{ completamento.errore }}{% else %}Ho riletto
+        {{ completamento.totale }} documenti: riconosciuti con certezza {{ completamento.trovati }}, schede completate
+        {{ completamento.aggiornati }}.{% endif %}</p>
+    {% endif %}
+    <p class="nota" style="margin-top:0">Per gli articoli (e i libri) già nel catalogo a cui mancano tipo, rivista, volume e numero o DOI,
+      la Biblioteca rilegge il file e, se trova il DOI o l'ISBN, scrive nella scheda i dati che mancano. Si riempiono solo i
+      campi vuoti: autore, titolo e quello che hai già scritto non cambiano, e i file restano con il loro nome.
+      Se nel catalogo non ci sono ancora le colonne «Tipo», «Rivista», «Volume e numero» e «DOI», vengono aggiunte.</p>
+    <form method="post" class="azioni">
+      <button class="bottone" name="azione" value="completa" {% if not da_completare %}disabled{% endif %}>Completa i dati
+        {%- if da_completare %} ({{ da_completare }} documenti){% endif %}</button>
+      {% if not da_completare %}<span class="nota">Nessun documento con dati da completare.</span>{% endif %}
+    </form>
+  {% endif %}
+</div>
 {% endif %}
 
 {% if in_corso %}

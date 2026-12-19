@@ -299,3 +299,98 @@ def test_cambiare_tipo_in_elenco_usa_le_voci_gia_scritte(tmp_path):
     cat.modifica_colonna("Formato", tipo="testo")
     assert cat.configurazione().tipo("Formato") == "testo"
     assert {l["Titolo"]: l["Formato"] for l in cat.libri() if l.get("Formato")} == {"Uno": "pdf", "Due": "cartaceo"}
+
+
+def _studio_con_collegamento(tmp_path, monkeypatch):
+    """La biblioteca dello studio (senza Tipo, Rivista, Volume e numero, DOI) con la colonna del collegamento."""
+    shutil.copy(os.path.join(QUI, "catalogo_prova.xlsx"), tmp_path / "catalogo.xlsx")
+    app = create_app(str(tmp_path))
+    app.testing = True
+    studio = app.extensions["biblioteche"].catalogo("1")
+    studio.aggiungi_colonna("Versione elettronica", "collegamento")
+
+    def rete(url):
+        if "crossref" in url and "10.1234/inventato.5" in url:
+            return CROSSREF
+        raise OSError("rete assente")
+    monkeypatch.setattr(R, "_get_json", rete)
+    return app, studio
+
+
+def test_importare_articoli_aggiunge_le_colonne_della_pubblicazione(tmp_path, monkeypatch):
+    import openpyxl
+    app, studio = _studio_con_collegamento(tmp_path, monkeypatch)
+    assert not {"Tipo", "Rivista", "Volume e numero", "DOI"} & set(studio.configurazione().tutte)
+    documenti = str(tmp_path / "documenti")
+    libro = tmp_path.parent / "pdf" / "libro.pdf"
+    pdf(str(libro), "un libro")
+    voce_libro = {"id": 1, "file": "libro.pdf", "percorso": str(libro),
+                  "proposta": {"Autore": "Rossi M.", "Titolo": "Un libro", "Data": "1990", "Tipo": "Libro"}}
+    aggiunte = []
+    I.importa(studio, documenti, [voce_libro], aggiunte=aggiunte)
+    assert aggiunte == [] and "Rivista" not in studio.configurazione().tutte     # solo libri: nulla di nuovo
+
+    articolo = tmp_path.parent / "pdf" / "articolo.pdf"
+    pdf(str(articolo), "un articolo")
+    voce = {"id": 2, "file": "articolo.pdf", "percorso": str(articolo),
+            "proposta": {"Autore": "Prima A.M.", "Titolo": "The lived time", "Data": "2001", "Tipo": "Articolo",
+                         "Rivista": "Rivista Inventata", "Volume e numero": "12(3)", "DOI": "10.1234/inventato.5"}}
+    fatte, errori = I.importa(studio, documenti, [voce], aggiunte=aggiunte)
+    assert not errori and aggiunte == ["Tipo", "Rivista", "Volume e numero", "DOI"]
+    nuovo = next(l for l in studio.libri() if l["Titolo"] == "The lived time")
+    assert (nuovo["Tipo"], nuovo["Rivista"], nuovo["Volume e numero"], nuovo["DOI"]) == \
+        ("Articolo", "Rivista Inventata", "12(3)", "10.1234/inventato.5")
+    conf = studio.configurazione()
+    assert "Inventario" in conf.visibili and conf.tipo("Tipo") == "elenco"    # lo studio resta com'era
+    ws = openpyxl.load_workbook(tmp_path / "catalogo.xlsx")["Catalogo completo"]
+    intest = [c.value for c in ws[1]]
+    assert intest[:16] == C.COLONNE and intest[16] is None
+    assert {"Tipo", "Rivista", "Volume e numero", "DOI", "Versione elettronica"} <= set(intest[17:])
+    # e la scheda del documento li mostra
+    client = app.test_client()
+    indice = studio.libri().index(nuovo)
+    pagina = client.get(f"/libro/{indice}").get_data(as_text=True)
+    assert "Rivista Inventata" in pagina and "12(3)" in pagina
+
+
+def test_completare_i_dati_dei_documenti_gia_importati(tmp_path, monkeypatch):
+    import openpyxl
+    app, studio = _studio_con_collegamento(tmp_path, monkeypatch)
+    client = app.test_client()
+    nome = "Prima e Seconda 2001 - The lived time.pdf"
+    pdf(str(tmp_path / "documenti" / nome), "Journal of Tests. doi: 10.1234/INVENTATO.5. Abstract")
+    pdf(str(tmp_path / "documenti" / "senza codici.pdf"), "niente")
+    libri = studio.libri()
+    nuovo = C.libro_vuoto(studio.configurazione().extra)
+    nuovo.update({"Autore": "Prima A. M. e Seconda B.", "Titolo": "Il tempo vissuto (scritto a mano)",
+                  "Versione elettronica": f"documenti/{nome}"})
+    altro = C.libro_vuoto(studio.configurazione().extra)
+    altro.update({"Autore": "Nessuno", "Titolo": "Senza codici", "Data": "1980",
+                  "Versione elettronica": "documenti/senza codici.pdf"})
+    studio.aggiungi_molti([nuovo, altro], "prova")
+    assert len(studio.libri()) == len(libri) + 2
+
+    pagina = client.get("/importa").get_data(as_text=True)
+    assert "Completa i dati (2 documenti)" in pagina
+    r = client.post("/importa", data={"azione": "completa"}, follow_redirects=True)
+    assert "«Tipo», «Rivista», «Volume e numero», «DOI»" in r.get_data(as_text=True)
+    stato = I.stato_completamento(str(tmp_path))
+    stato["_thread"].join(10)
+    assert not stato["errore"], stato["errore"]
+    assert (stato["totale"], stato["trovati"], stato["aggiornati"]) == (2, 1, 1)
+
+    fatto = next(l for l in studio.libri() if l["Versione elettronica"] == f"documenti/{nome}")
+    assert fatto["Autore"] == "Prima A. M. e Seconda B."                  # autore e titolo non si toccano
+    assert fatto["Titolo"] == "Il tempo vissuto (scritto a mano)"
+    assert fatto["Rivista"] == "Rivista Inventata" and fatto["DOI"] == "10.1234/inventato.5"
+    assert fatto["Tipo"] == "Articolo" and fatto["Data"] == "2001" and fatto["Volume e numero"]
+    rimasto = next(l for l in studio.libri() if l["Titolo"] == "Senza codici")
+    assert rimasto["Data"] == "1980" and not rimasto["Rivista"]           # senza DOI né ISBN non si inventa
+    assert sorted(os.listdir(tmp_path / "documenti")) == sorted([nome, "senza codici.pdf"])   # i file restano così
+    ws = openpyxl.load_workbook(tmp_path / "catalogo.xlsx")["Catalogo completo"]
+    intest = [c.value for c in ws[1]]
+    assert intest[:16] == C.COLONNE and intest[16] is None
+
+    pagina = client.get("/importa").get_data(as_text=True)
+    assert "riconosciuti con certezza 1, schede completate" in " ".join(pagina.split())
+    assert "Completa i dati (1 documenti)" in pagina                     # quello senza codici si può riprovare
