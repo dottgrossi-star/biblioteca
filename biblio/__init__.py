@@ -638,7 +638,11 @@ def create_app(cartella_dati=None):
                     nuova = cat.configurazione()
                     rinominate = {a: b for a, b in zip(conf.tutte, nuova.tutte)}
                     nascoste = [rinominate.get(c, c) for c in conf.tutte if c not in visibili]
-                    cat.imposta_colonne(nomi, nascoste)
+                    # la tabella del catalogo: le colonne di prima nel loro ordine, poi quelle nuove nell'ordine del file
+                    in_vista = {c for c in request.form.getlist("vista") if c in visibili and c not in C.CALCOLATI}
+                    prima = [c for c in conf.vista_predefinita() if c in in_vista]
+                    vista = [rinominate.get(c, c) for c in prima + [c for c in conf.tutte if c in in_vista and c not in prima]]
+                    cat.imposta_colonne(nomi, nascoste, vista or None)
                     flash("Colonne aggiornate.")
                 elif azione == "aggiungi":
                     nome = cat.aggiungi_colonna(request.form.get("nome"), request.form.get("tipo"),
@@ -656,6 +660,7 @@ def create_app(cartella_dati=None):
         libri = cat.libri() if cat.esiste() else []
         compilate = {c: sum(1 for l in libri if l.get(c)) for c in conf.tutte}
         return render_template("colonne.html", descrizione=conf.descrizione(), tipi=CO.TIPI, compilate=compilate,
+                               vista=conf.vista_predefinita(),
                                modelli=CO.MODELLI, predefiniti=CO.NOMI_PREDEFINITI)
 
     @app.route("/scarica")

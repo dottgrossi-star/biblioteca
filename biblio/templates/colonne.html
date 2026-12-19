@@ -7,14 +7,15 @@
 </div>
 <p class="nota">Ogni biblioteca ha le sue colonne: si possono nascondere quelle che non servono, cambiare il nome con
   cui compaiono e aggiungerne di nuove. Autore, titolo, editore, ISBN, anno, lingua e pagine ci sono sempre.
-  Una colonna nascosta non perde i dati: sparisce dal modulo e dal catalogo finché non la si rimette.</p>
+  Una colonna nascosta non perde i dati: sparisce dal modulo e dal catalogo finché non la si rimette.
+  «Nel catalogo» sceglie le colonne che la tabella del Catalogo mostra (le altre restano nel menu «Colonne» della tabella).</p>
 
 <section class="riquadro">
   <h2>Le colonne di questa biblioteca</h2>
   <form method="post" id="modulo-colonne">
     <input type="hidden" name="azione" value="vista">
     <table class="tabella-colonne">
-      <thead><tr><th>Nel file Excel</th><th>Nome sullo schermo</th><th class="centro">Si vede</th><th>Tipo</th>
+      <thead><tr><th>Nel file Excel</th><th>Nome sullo schermo</th><th class="centro">Si vede</th><th class="centro" title="Le colonne che la tabella del Catalogo mostra all'apertura">Nel catalogo</th><th>Tipo</th>
         <th>Compilata</th><th></th></tr></thead>
       <tbody>
       {% for d in descrizione %}
@@ -40,6 +41,8 @@
               <input type="checkbox" name="visibile" value="{{ d.c }}" {{ 'checked' if d.visibile }}>
             {% endif %}
           </td>
+          <td class="centro"><input type="checkbox" name="vista" value="{{ d.c }}" {{ 'checked' if d.visibile and d.c in vista }}
+              aria-label="{{ d.nome }} nella tabella del catalogo"></td>
           <td class="tenue">{{ tipi[d.tipo].split(' (')[0] if d.aggiunta else '' }}</td>
           <td class="tenue nowrap">{{ compilate[d.c] }} {{ 'libro' if compilate[d.c] == 1 else 'libri' }}</td>
           <td>

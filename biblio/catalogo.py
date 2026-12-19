@@ -475,6 +475,8 @@ class Catalogo:
 
         def cambia(dati, libri):
             dati["aggiunte"].append(voce)
+            # una colonna nuova si vede subito nella tabella del catalogo
+            dati["vista"] = (dati.get("vista") or conf.vista_predefinita()) + [nome]
         self._cambia_colonne(cambia, "colonna-aggiunta")
         return nome
 

@@ -921,3 +921,21 @@ def test_spostare_libri_in_altra_biblioteca(client, dati):
                                        "destinazione": "1", "inventario": "nuovi"})
     tornato = next(l for l in C.leggi_libri(str(dati / "catalogo.xlsx")) if l["Titolo"] == libri[3]["Titolo"])
     assert tornato["Inventario"] == C.prossimo_inventario(restano)
+
+
+def test_colonne_nel_catalogo_seguono_le_impostazioni(client, dati):
+    import json
+    client.post("/impostazioni/colonne", data={"azione": "modello", "modello": "personale"})
+    client.post("/impostazioni/colonne", data={"azione": "aggiungi", "nome": "Formato", "tipo": "elenco",
+                                               "valori": "cartaceo, pdf, ebook"})
+    vista = json.loads((dati / "colonne.json").read_text())["vista"]
+    assert vista[-1] == "Formato"                                   # una colonna nuova compare subito
+    pagina = client.get("/").get_data(as_text=True)
+    assert '"Formato"' in pagina.split('"predefinite":')[1].split("]")[0]
+    # «Nel catalogo» nelle Impostazioni decide le colonne della tabella
+    tutte = ["Autore", "Titolo", "Editore", "ISBN", "Data", "Lingua", "Npag", "Posizione", "Tipo", "Formato", "Letto"]
+    client.post("/impostazioni/colonne", data={"azione": "vista", "visibile": tutte,
+                                               "vista": ["Autore", "Titolo", "Posizione", "Formato", "Letto", "Lingua"]})
+    vista = json.loads((dati / "colonne.json").read_text())["vista"]
+    assert vista == ["Autore", "Titolo", "Letto", "Formato", "Posizione", "Lingua"]   # quelle di prima, poi le nuove
+    assert "Argomento" in json.loads((dati / "colonne.json").read_text())["nascoste"]

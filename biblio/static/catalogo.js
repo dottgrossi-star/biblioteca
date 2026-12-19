@@ -6,6 +6,7 @@
   const INFO = Object.fromEntries((D.campi || []).map(d => [d.c, d]));
   const tipo = c => (INFO[c] || {}).tipo || 'testo';
   const PREDEFINITE = (D.predefinite || []).filter(c => COL.includes(c));
+  const BASE = PREDEFINITE.join('|') + '#' + COL.join('|');
   // colonne con pochi valori diversi: filtro a tendina (valore esatto), le altre «contiene»
   const A_TENDINA = COL.filter(c => ['Posizione', 'Lingua', 'Dispnbl', 'Tipo relazione', 'Serie',
     'N. voci con stesso titolo'].includes(c) || ['si_no', 'valutazione', 'elenco'].includes(tipo(c)));
@@ -27,14 +28,15 @@
   const chiave = 'vista-catalogo-' + D.biblioteca;
   let stato = {colonne: PREDEFINITE.slice(), ordine: [], filtri: {}, cerca: ''};
   try {
+    // la scelta fatta qui vale finché le colonne del catalogo non cambiano nelle Impostazioni
     const c = JSON.parse(localStorage.getItem(chiave + '-colonne'));
-    if (Array.isArray(c) && c.every(x => COL.includes(x)) && c.length) stato.colonne = c;
+    if (c && c.base === BASE && Array.isArray(c.colonne) && c.colonne.every(x => COL.includes(x)) && c.colonne.length) stato.colonne = c.colonne;
     Object.assign(stato, JSON.parse(sessionStorage.getItem(chiave)) || {});
     stato.colonne = stato.colonne.filter(x => COL.includes(x));
   } catch (e) { /* vista predefinita */ }
   if (!stato.colonne.length) stato.colonne = PREDEFINITE.length ? PREDEFINITE.slice() : COL.slice(0, 6);
   const salva = () => {
-    localStorage.setItem(chiave + '-colonne', JSON.stringify(stato.colonne));
+    localStorage.setItem(chiave + '-colonne', JSON.stringify({colonne: stato.colonne, base: BASE}));
     sessionStorage.setItem(chiave, JSON.stringify({ordine: stato.ordine, filtri: stato.filtri, cerca: stato.cerca}));
   };
 
