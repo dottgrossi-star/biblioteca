@@ -617,8 +617,12 @@ class Catalogo:
             nuove = [a for a in conf_mia.aggiunte
                      if a["nome"] not in conf_altra.tutte and any(l.get(a["nome"]) for l in scelti)]
             if nuove:
+                vista_prima = conf_altra.vista_predefinita()
+
                 def cambia(dati, _libri):
                     dati["aggiunte"].extend(dict(a) for a in nuove)
+                    # come le colonne aggiunte a mano: si vedono subito nella tabella del catalogo
+                    dati["vista"] = (dati.get("vista") or vista_prima) + [a["nome"] for a in nuove]
                 altro._cambia_colonne(cambia, "colonne")
                 conf_altra = altro.configurazione()
             # file collegati

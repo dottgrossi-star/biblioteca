@@ -912,6 +912,9 @@ def test_spostare_libri_in_altra_biblioteca(client, dati):
     assert (dati / "biblioteche" / "2" / "documenti" / "libro.pdf").read_bytes() == b"%PDF prova"
     assert casa[libri[2]["Titolo"]]["Inventario"] is None                     # numero già usato a casa
     assert casa_cat.configurazione().tipo("Versione elettronica") == "collegamento"
+    assert "Argomento" in casa_cat.configurazione().vista_predefinita()          # subito nella tabella
+    # il file originale resta con il suo nome (la Cartella Clinica e l'iPad lo cercano così)
+    assert (dati / "documenti" / "libro.pdf").read_bytes() == b"%PDF prova"
 
     # di nuovo indietro, con numeri nuovi della biblioteca di arrivo
     client.get("/biblioteca/2")

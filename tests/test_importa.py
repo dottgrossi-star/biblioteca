@@ -139,3 +139,43 @@ def test_nomi_dei_file():
     assert len(lungo) < 100
     assert I.trova_doi("see https://doi.org/10.1000/ABC.12).") == "10.1000/abc.12"
     assert I.da_nome_file("Rossi (2003) La cura.pdf") == {"Data": "2003", "Autore": "Rossi", "Titolo": "LA CURA"}
+
+
+def test_importato_e_poi_spostato_in_altra_biblioteca(tmp_path):
+    """Un PDF importato e poi spostato nella biblioteca dello studio resta leggibile dalla Cartella Clinica:
+    stesso formato del file Excel, «Formato» e «Posizione» con questi nomi, file con il suo nome."""
+    import json
+    import openpyxl
+    shutil.copy(os.path.join(QUI, "catalogo_prova.xlsx"), tmp_path / "catalogo.xlsx")
+    app = create_app(str(tmp_path))
+    app.testing = True
+    client = app.test_client()
+    client.post("/biblioteche/aggiungi", data={"nome": "Casa", "modello": "personale"})
+    client.post("/nuovo-catalogo", data={})
+    bibl = app.extensions["biblioteche"]
+    casa, studio = bibl.catalogo("2"), bibl.catalogo("1")
+    casa.aggiungi_colonna("Formato", "elenco", "PDF, ePub, cartaceo")
+    origine = tmp_path.parent / "miei_pdf" / "articolo.pdf"
+    pdf(str(origine), "prova")
+    voce = {"id": 1, "file": "articolo.pdf", "percorso": str(origine),
+            "proposta": {"Autore": "Bion W.R.", "Titolo": "Attacchi al legame", "Data": "1959", "Tipo": "Articolo"}}
+    fatte, errori = I.importa(casa, str(tmp_path / "biblioteche" / "2" / "documenti"), [voce])
+    assert not errori
+    nome = fatte[0][1]
+    libro = casa.libri()[0]
+    assert libro["Versione elettronica"] == f"documenti/{nome}" and libro["Posizione"] == "Mac" and libro["Formato"]
+
+    # spostato nello studio, che non ha né «Formato» né il collegamento
+    r = client.post("/libri/sposta", data={"scelti": json.dumps([[0, C.firma_libro(libro)]]),
+                                           "destinazione": "1", "inventario": "tieni"})
+    assert r.status_code == 302 and casa.libri() == []
+    spostato = next(l for l in studio.libri() if l["Titolo"] == "Attacchi al legame")
+    assert spostato["Formato"] == libro["Formato"] and spostato["Posizione"] == "Mac"
+    assert spostato["Versione elettronica"] == f"documenti/{nome}"
+    assert (tmp_path / "documenti" / nome).is_file()                       # stesso nome nello studio
+    assert (tmp_path / "biblioteche" / "2" / "documenti" / nome).is_file()  # l'originale non si tocca
+    ws = openpyxl.load_workbook(tmp_path / "catalogo.xlsx")["Catalogo completo"]
+    intest = [c.value for c in ws[1]]
+    assert intest[:16] == C.COLONNE and intest[16] is None                 # A:P di sempre, Q di appoggio
+    assert {"Formato", "Versione elettronica"} <= set(intest[17:])          # aggiunte dalla R
+    assert {"Formato", "Versione elettronica"} <= set(studio.configurazione().vista_predefinita())
