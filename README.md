@@ -179,6 +179,16 @@ allo stesso Wi-Fi apri l'indirizzo `http://…:8100/dispositivi` scritto nella f
 (oppure, sul Mac, il menu *iPad e telefoni*). La pagina guida a installare il certificato della
 biblioteca (serve perché l'app funzioni senza il Mac) e ad aggiungere l'app alla schermata Home.
 
+## Collegamento con Cartella Clinica
+
+Cartella Clinica, sullo stesso Mac, **legge** il catalogo (senza mai scriverlo) per le fonti dei suoi
+approfondimenti e apre i file di `documenti`. Gli accordi sono nel documento *COLLEGAMENTI.md* di Cartella
+Clinica; in breve, restano com'erano: il foglio «Catalogo completo» con le intestazioni nella riga 1, i nomi
+delle colonne (Autore, Titolo, Data, Editore, ISBN, Posizione, Tipo, Rivista, Volume e numero, DOI, Argomento,
+Formato, Letto, Sinossi / tema, le colonne di tipo collegamento), i collegamenti `documenti/<nome>` e i nomi dei
+file già assegnati, `biblioteche.json` e le cartelle delle biblioteche. Prima di cambiare uno di questi si
+adegua Cartella Clinica.
+
 ## Note
 
 - Si può aprire `dati/catalogo.xlsx` con Excel o Numbers, ma **non modificarlo mentre si
