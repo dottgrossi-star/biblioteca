@@ -22,6 +22,7 @@
       el.value = valore;
       el.classList.add('compilato');
     }
+    if (window.aggiornaCampiPerTipo) window.aggiornaCampiPerTipo();   // campi del libro o dell'articolo
   }
 
   function descriviDoppioni(d) {

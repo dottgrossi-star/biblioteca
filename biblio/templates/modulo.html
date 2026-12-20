@@ -3,7 +3,7 @@
 {% macro campo(d) %}
   {% set nome = d.c %}
   {% set v = libro[nome] or '' %}
-  <label class="campo {{ d.classe }}">
+  <label class="campo {{ d.classe }}"{% if d.per %} data-per="{{ d.per }}"{% endif %}>
     <span>{{ d.etichetta }}</span>
     {% if d.tipo == 'testo_lungo' %}
       <textarea name="{{ nome }}" rows="{{ 2 if nome in ('Note 1', 'Note 2') else 4 }}">{{ v }}</textarea>
@@ -39,6 +39,7 @@
     {% else %}
       <input name="{{ nome }}" value="{{ v }}" {% if nome in suggerimenti %}list="lista-{{ loop_id(nome) }}"{% endif %}
              {% if d.tipo == 'numero' %}inputmode="numeric"{% endif %}
+             {% if nome == 'Inventario' and nuovo and v %}data-proposto="{{ v }}"{% endif %}
              {% if nome == 'Titolo' %}required{% endif %} autocomplete="off">
     {% endif %}
   </label>
@@ -46,7 +47,9 @@
 
 {% block contenuto %}
 <div class="intestazione">
-  <h1>{{ 'Nuovo acquisto' if nuovo else 'Scheda del libro' }}</h1>
+  {% set g = genere(libro['Tipo']) if 'Tipo' in libro else 'libri' %}
+  <h1>{{ 'Nuovo acquisto' if nuovo else {'libri': 'Scheda del libro', 'articoli': "Scheda dell'articolo",
+                                         'capitoli': 'Scheda del capitolo'}[g] }}</h1>
   {% if not nuovo %}<a class="bottone" href="{{ url_for('elenco', evidenzia=indice) }}#libro-{{ indice }}">← Torna al catalogo</a>{% endif %}
 </div>
 
@@ -96,7 +99,7 @@
   <div class="griglia">
     {% for d in campi %}
       {{ campo(d) }}
-      {% if d.c == 'Inventario' and nuovo %}<p class="nota largo-nota">Il numero di inventario è proposto dal programma (il progressivo successivo e
+      {% if d.c == 'Inventario' and nuovo %}<p class="nota largo-nota"{% if d.per %} data-per="{{ d.per }}"{% endif %}>Il numero di inventario è proposto dal programma (il progressivo successivo e
         l'anno in corso): puoi scriverne un altro o lasciarlo vuoto e completarlo dopo.</p>{% endif %}
     {% endfor %}
   </div>
@@ -131,6 +134,8 @@
 {% endblock %}
 
 {% block script %}
+<script src="{{ url_for('static', filename='per_tipo.js') }}"></script>
+<script>window.aggiornaCampiPerTipo = campiPerTipo(document.getElementById('scheda'));</script>
 {% if nuovo %}
 <script src="{{ url_for('static', filename='zxing.min.js') }}"></script>
 <script src="{{ url_for('static', filename='codici.js') }}"></script>

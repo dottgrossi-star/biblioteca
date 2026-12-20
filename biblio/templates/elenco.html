@@ -7,6 +7,8 @@
   <a class="bottone primario" href="{{ url_for('nuovo') }}">+ Nuovo acquisto</a>
 </div>
 
+<nav class="linguette" id="linguette" hidden aria-label="Libri e articoli"></nav>
+
 <div class="filtri">
   <input type="search" id="cerca" placeholder="Cerca in tutte le colonne: autore, titolo, editore, ISBN, note…" autofocus>
   <details class="colonne" id="scelta-colonne">
@@ -57,7 +59,7 @@
   <tbody id="corpo"></tbody>
 </table>
 </div>
-<p id="nessuno" class="vuoto" hidden>Nessun libro corrisponde alla ricerca.</p>
+<p id="nessuno" class="vuoto" hidden><span id="testo-nessuno">Nessun libro corrisponde alla ricerca.</span></p>
 
 <form id="modulo-vista" method="post" action="{{ url_for('vista_excel') }}" hidden>
   <input type="hidden" name="colonne"><input type="hidden" name="righe"><input type="hidden" name="descrizione">
@@ -65,7 +67,9 @@
 {% endblock %}
 {% block script %}
 <script id="dati-catalogo" type="application/json">{{ {"colonne": colonne, "righe": righe, "evidenzia": evidenzia,
-  "campi": descrizione_colonne, "predefinite": predefinite, "firme": firme,
+  "campi": descrizione_colonne, "predefinite": predefinite, "firme": firme, "per_tipo": per_tipo,
+  "predefinite_libri": predefinite_libri, "predefinite_articoli": predefinite_articoli,
+  "genere": request.args.get('genere'),
   "base_documenti": url_for('documento', nome='x')[:-1], "url_colonne": url_for('impostazioni_colonne'),
   "biblioteca": biblioteca_corrente.id if biblioteca_corrente else "1",
   "base_libro": url_for('libro', indice=0)[:-1]}|tojson }}</script>

@@ -286,8 +286,9 @@
       const lista = CON_SUGGERIMENTI.includes(d.c) || (d.tipo === 'testo' && d.c !== 'ISBN' && !['Autore', 'Titolo', 'Inventario', 'Data', 'Npag'].includes(d.c));
       input = `<input name="${n}"${num ? ' inputmode="numeric"' : ''}${lista ? ` list="${idLista(d.c)}"` : ''}${d.c === 'Titolo' ? ' required' : ''}>`;
     }
-    let html = `<label class="campo ${esc(d.classe || '')}"><span>${esc(d.etichetta)}</span>${input}</label>`;
-    if (d.c === 'Inventario') html += `<p class="nota largo-nota">Il numero di inventario è proposto dall'app: puoi scriverne un altro o lasciarlo
+    const per = d.per ? ` data-per="${esc(d.per)}"` : '';
+    let html = `<label class="campo ${esc(d.classe || '')}"${per}><span>${esc(d.etichetta)}</span>${input}</label>`;
+    if (d.c === 'Inventario') html += `<p class="nota largo-nota"${per}>Il numero di inventario è proposto dall'app: puoi scriverne un altro o lasciarlo
           vuoto e completarlo dopo dal Mac.</p>`;
     return html;
   }
@@ -298,6 +299,7 @@
     if (firmaModulo) for (const c of CAMPI()) if (scheda.elements[c]) prima[c] = scheda.elements[c].value;
     firmaModulo = firma;
     $('campi-scheda').innerHTML = modulo().map(campoHtml).join('');
+    campiTipo();
     for (const [c, v] of Object.entries(prima)) if (scheda.elements[c] && v) scheda.elements[c].value = v;
     $('suggerimenti').innerHTML = modulo().filter(d => scheda.elements[d.c] && scheda.elements[d.c].getAttribute('list'))
       .map(d => `<datalist id="${idLista(d.c)}"></datalist>`).join('');
@@ -311,6 +313,16 @@
     if (!scheda.elements.Inventario) { propostoCorrente = null; return; }
     propostoCorrente = Regole.prossimoInventario(tuttiILibri());
     scheda.elements.Inventario.value = propostoCorrente;
+    scheda.elements.Inventario.dataset.proposto = propostoCorrente || '';
+    campiTipo();
+  }
+
+  // campi del libro o dell'articolo secondo il «Tipo» (per_tipo.js)
+  var aggiornaTipo = null;    // «var»: si può chiamare campiTipo anche prima che questa riga sia eseguita
+  function campiTipo() {
+    if (!window.campiPerTipo) return;
+    if (!aggiornaTipo) aggiornaTipo = window.campiPerTipo(document.getElementById('scheda'));
+    else aggiornaTipo();
   }
 
   function svuota(tieni) {
@@ -348,6 +360,7 @@
       scheda.elements[nome].classList.add('compilato');
     }
     confermaDoppione = null;
+    campiTipo();
   }
 
   function doppioniDi(campi, escludiUuid) {
@@ -510,6 +523,8 @@
     svuota();
     for (const c of CAMPI()) if (scheda.elements[c]) scheda.elements[c].value = v.campi[c] || '';
     scheda.elements.uuid.value = uuid;
+    if (scheda.elements.Inventario) delete scheda.elements.Inventario.dataset.proposto;   // in modifica conta il valore
+    campiTipo();
     $('annulla-modifica').hidden = false;
     $('salva').textContent = 'Salva le modifiche';
     vai('nuovo');

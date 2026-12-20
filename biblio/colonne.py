@@ -82,6 +82,21 @@ MODELLI = {
 # le colonne dei dati di pubblicazione (con questi nomi le legge anche Cartella Clinica)
 PUBBLICAZIONE = ["Tipo", "Rivista", "Volume e numero", "DOI"]
 
+# campi che riguardano solo i libri o solo gli articoli: nella scheda si mostrano secondo il «Tipo»
+# (i capitoli di libro li hanno tutti; un campo già compilato si vede sempre)
+PER_TIPO = {"Editore": "libri", "ISBN": "libri", "Npag": "libri", "Serie": "libri", "Inventario": "libri",
+            "Rivista": "articoli", "Volume e numero": "articoli", "DOI": "articoli"}
+
+
+def genere(tipo):
+    """«libri», «articoli» o «capitoli» dal valore della colonna Tipo (vuoto vale libro)."""
+    t = (tipo or "").strip().lower()
+    if not t or t.startswith("libr"):
+        return "libri"
+    if "capitol" in t:
+        return "capitoli"
+    return "articoli"
+
 
 class ErroreColonne(ValueError):
     pass
@@ -233,7 +248,14 @@ def campi_del_modulo(conf):
     extra = [c for c in campi if c in conf.extra]
     brevi = [c for c in extra if conf.tipo(c) not in ("testo_lungo", "collegamento")]
     lunghi = [c for c in extra if c not in brevi]
-    ordine = [c for c in ORDINE_MODULO if c in campi] + brevi + lunghi + [c for c in IN_FONDO if c in campi]
+    base = ORDINE_MODULO
+    if per_tipo(conf):
+        # il «Tipo» subito dopo l'editore, con i dati della rivista: decide quali campi si vedono
+        pubbl = [c for c in PUBBLICAZIONE if c in extra]
+        brevi = [c for c in brevi if c not in pubbl]
+        i = base.index("Editore") + 1
+        base = base[:i] + pubbl + base[i:]
+    ordine = [c for c in base if c in campi] + brevi + lunghi + [c for c in IN_FONDO if c in campi]
     risultato = []
     for c in ordine:
         nome = conf.nome(c)
@@ -244,9 +266,31 @@ def campi_del_modulo(conf):
         largo = c in ("Autore", "Titolo", "Editore") or conf.tipo(c) in ("testo_lungo", "collegamento") \
             or c in IN_FONDO
         risultato.append({"c": c, "etichetta": nome, "tipo": "relazione" if c == "Tipo relazione" else conf.tipo(c),
+                          "per": PER_TIPO.get(c) if per_tipo(conf) else None,
                           "valori": conf.valori(c),
                           "classe": "largo" if largo else ("importante" if c in ("Posizione", "Inventario") else "")})
     return risultato
+
+
+def per_tipo(conf):
+    """Vero se la biblioteca distingue libri e articoli: ha la colonna «Tipo» (in uso)."""
+    return "Tipo" in conf.extra and conf.usa("Tipo")
+
+
+def vista_per_genere(conf, quale):
+    """Le colonne di base della linguetta «Libri» o «Articoli» del catalogo, dalla vista della biblioteca."""
+    base = conf.vista_predefinita()
+    if quale == "libri":
+        return [c for c in base if PER_TIPO.get(c) != "articoli" and c != "Tipo"]
+    vista = [c for c in base if PER_TIPO.get(c) != "libri" and c != "N. voci con stesso titolo"]
+    dopo = "Data" if "Data" in vista else "Titolo"
+    for c in reversed(["Rivista", "Volume e numero"]):
+        if c in conf.visibili and c not in vista:
+            vista.insert(vista.index(dopo) + 1 if dopo in vista else len(vista), c)
+    link = next((c for c in conf.extra if conf.tipo(c) == "collegamento" and conf.usa(c)), None)
+    if link and link not in vista:
+        vista.append(link)
+    return vista
 
 
 def modello(nome):

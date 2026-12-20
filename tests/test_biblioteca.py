@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import shutil
 
 import openpyxl
@@ -942,3 +943,39 @@ def test_colonne_nel_catalogo_seguono_le_impostazioni(client, dati):
     vista = json.loads((dati / "colonne.json").read_text())["vista"]
     assert vista == ["Autore", "Titolo", "Letto", "Formato", "Posizione", "Lingua"]   # quelle di prima, poi le nuove
     assert "Argomento" in json.loads((dati / "colonne.json").read_text())["nascoste"]
+
+
+def test_libri_e_articoli_scheda_e_linguette(client, dati):
+    """Con la colonna «Tipo» la scheda mostra i campi del tipo scelto e il catalogo ha le linguette;
+    il file Excel resta com'era (stesse colonne, stessi nomi)."""
+    import json
+    from biblio import colonne as CO
+    pagina = client.get("/nuovo").get_data(as_text=True)
+    assert "data-per" not in pagina                                # senza «Tipo» tutto come prima
+    assert '"per_tipo": false' in client.get("/").get_data(as_text=True)
+
+    client.post("/impostazioni/colonne", data={"azione": "modello", "modello": "articoli"})
+    assert [CO.genere(t) for t in ("", "Libro", "Articolo", "Capitolo di libro")] == \
+        ["libri", "libri", "articoli", "capitoli"]
+    pagina = client.get("/nuovo").get_data(as_text=True)
+    assert re.search(r'<label class="campo[^"]*" data-per="libri">\s*<span>Editore', pagina)
+    assert re.search(r'<label class="campo[^"]*" data-per="articoli">\s*<span>Rivista', pagina)
+    assert re.search(r'data-per="libri">\s*<span>Inventario', pagina) and "data-proposto=" in pagina
+    assert 'data-per' not in re.search(r'<label class="campo[^"]*"[^>]*>\s*<span>Autore', pagina).group(0)
+    assert "per_tipo.js" in pagina
+
+    html = client.get("/").get_data(as_text=True)
+    d = json.loads(re.search(r'<script id="dati-catalogo" type="application/json">(.*?)</script>', html, re.S).group(1))
+    assert d["per_tipo"] is True
+    assert "Rivista" in d["predefinite_articoli"] and "Editore" not in d["predefinite_articoli"]
+    assert "Inventario" not in d["predefinite_articoli"]
+    assert "Editore" in d["predefinite_libri"] and "Rivista" not in d["predefinite_libri"]
+    assert "Tipo" not in d["predefinite_libri"]
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    intest = [c.value for c in ws[1]]
+    assert intest[:16] == C.COLONNE and intest[17:21] == ["Tipo", "Rivista", "Volume e numero", "DOI"]
+
+    # l'app per iPad e telefoni riceve gli stessi campi (il modulo della copia del catalogo)
+    cat = client.application.extensions["biblioteche"].catalogo("1")
+    per = {m["c"]: m.get("per") for m in CO.campi_del_modulo(cat.configurazione())}
+    assert per["Rivista"] == "articoli" and per["Editore"] == "libri" and per["Autore"] is None

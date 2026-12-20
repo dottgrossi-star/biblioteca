@@ -122,6 +122,19 @@ nel file c'è un DOI (o un ISBN) scrive nella scheda i dati che mancano. Riempie
 quello che è già scritto non cambiano), non tocca i file né il loro nome, e salva il catalogo una volta sola, con
 la solita copia di sicurezza prima.
 
+## Libri e articoli nello stesso catalogo
+
+Quando una biblioteca ha la colonna *Tipo* (Libro, Articolo, Capitolo di libro), libri e articoli restano nello
+stesso catalogo, ma ognuno si presenta a modo suo:
+
+- **nella scheda** si vedono i campi del tipo scelto: per i libri editore, ISBN, pagine, serie e inventario; per gli
+  articoli rivista, volume e numero e DOI; per i capitoli tutti. Cambiando il tipo i campi cambiano subito. Un campo
+  già compilato si vede sempre, e i campi nascosti non perdono i dati. Le voci senza tipo contano come libri;
+- **nel catalogo** ci sono le linguette **Tutti · Libri · Articoli e capitoli**, ognuna con le sue colonne
+  (scelte con «Colonne» e ricordate per ciascuna linguetta). La ricerca vale nella linguetta aperta.
+
+Il file Excel non cambia: stesse colonne, stessi nomi, letti come sempre da Cartella Clinica.
+
 ## Colonne di ciascuna biblioteca
 
 In **Impostazioni → Colonne di questa biblioteca** ogni biblioteca ha le sue colonne:

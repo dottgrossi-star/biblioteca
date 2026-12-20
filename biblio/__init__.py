@@ -27,8 +27,8 @@ from . import sincronizzazione as S
 QUI = os.path.dirname(os.path.abspath(__file__))
 CARTELLA_DATI = os.environ.get("BIBLIOTECA_DATI", os.path.join(os.path.dirname(QUI), "dati"))
 
-VERSIONE_APP = "7"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
-FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "app.js", "icona-180.png", "icona-192.png"]
+VERSIONE_APP = "8"     # da aumentare quando cambiano i file dell'app per iPad e telefoni
+FILE_APP = ["stile.css", "app.css", "zxing.min.js", "codici.js", "regole.js", "per_tipo.js", "app.js", "icona-180.png", "icona-192.png"]
 
 
 def create_app(cartella_dati=None):
@@ -83,6 +83,7 @@ def create_app(cartella_dati=None):
         return None
 
     app.jinja_env.globals.update(collegamento=link_collegamento,
+                                 genere=CO.genere,
                                  loop_id=lambda nome: re.sub(r"[^A-Za-z0-9]+", "-", CO.C.senza_accenti(nome)))
 
     @app.context_processor
@@ -113,6 +114,9 @@ def create_app(cartella_dati=None):
                                firme=[C.firma_libro(l) for l in libri],
                                descrizione_colonne=[d for d in conf.descrizione() if d["visibile"]],
                                predefinite=conf.vista_predefinita(),
+                               per_tipo=CO.per_tipo(conf),
+                               predefinite_libri=CO.vista_per_genere(conf, "libri"),
+                               predefinite_articoli=CO.vista_per_genere(conf, "articoli"),
                                righe=[[i] + [l.get(c) for c in conf.visibili] for i, l in enumerate(libri)],
                                evidenzia=request.args.get("evidenzia", type=int))
 

@@ -5,8 +5,16 @@
   const COL = D.colonne;
   const INFO = Object.fromEntries((D.campi || []).map(d => [d.c, d]));
   const tipo = c => (INFO[c] || {}).tipo || 'testo';
-  const PREDEFINITE = (D.predefinite || []).filter(c => COL.includes(c));
-  const BASE = PREDEFINITE.join('|') + '#' + COL.join('|');
+  // linguette «Tutti · Libri · Articoli» quando la biblioteca ha la colonna «Tipo»: ognuna con le sue colonne
+  const GENERI = !!D.per_tipo && COL.includes('Tipo');
+  const PRED = {tutti: D.predefinite, libri: D.predefinite_libri, articoli: D.predefinite_articoli};
+  const predefinite = g => ((GENERI && PRED[g]) || D.predefinite || []).filter(c => COL.includes(c));
+  const base = g => predefinite(g).join('|') + '#' + COL.join('|');
+  const NOMI_GENERE = {tutti: 'Tutti', libri: 'Libri', articoli: 'Articoli e capitoli'};
+  function genereDi(t) {                                     // come genere() in colonne.py; vuoto vale libro
+    t = String(t || '').trim().toLowerCase();
+    return !t || t.startsWith('libr') ? 'libri' : 'articoli';
+  }
   // colonne con pochi valori diversi: filtro a tendina (valore esatto), le altre «contiene»
   const A_TENDINA = COL.filter(c => ['Posizione', 'Lingua', 'Dispnbl', 'Tipo relazione', 'Serie',
     'N. voci con stesso titolo'].includes(c) || ['si_no', 'valutazione', 'elenco'].includes(tipo(c)));
@@ -21,24 +29,35 @@
   const libri = D.righe.map(r => {
     const v = {};
     COL.forEach((c, k) => { v[c] = r[k + 1] === null || r[k + 1] === undefined ? '' : String(r[k + 1]); });
-    return {i: r[0], v, t: piega(Object.values(v).join(' '))};
+    return {i: r[0], v, t: piega(Object.values(v).join(' ')), g: genereDi(v.Tipo)};
   });
 
   // stato della vista, ricordato tornando dalla scheda di un libro
   const chiave = 'vista-catalogo-' + D.biblioteca;
-  let stato = {colonne: PREDEFINITE.slice(), ordine: [], filtri: {}, cerca: ''};
-  try {
-    // la scelta fatta qui vale finché le colonne del catalogo non cambiano nelle Impostazioni
-    const c = JSON.parse(localStorage.getItem(chiave + '-colonne'));
-    if (c && c.base === BASE && Array.isArray(c.colonne) && c.colonne.every(x => COL.includes(x)) && c.colonne.length) stato.colonne = c.colonne;
-    Object.assign(stato, JSON.parse(sessionStorage.getItem(chiave)) || {});
-    stato.colonne = stato.colonne.filter(x => COL.includes(x));
-  } catch (e) { /* vista predefinita */ }
-  if (!stato.colonne.length) stato.colonne = PREDEFINITE.length ? PREDEFINITE.slice() : COL.slice(0, 6);
+  const chiaveColonne = g => chiave + '-colonne' + (g === 'tutti' ? '' : '-' + g);
+  // la scelta delle colonne fatta qui vale finché le colonne del catalogo non cambiano nelle Impostazioni
+  function colonneDi(g) {
+    try {
+      const c = JSON.parse(localStorage.getItem(chiaveColonne(g)));
+      if (c && c.base === base(g) && Array.isArray(c.colonne) && c.colonne.length && c.colonne.every(x => COL.includes(x))) return c.colonne;
+    } catch (e) { /* vista predefinita */ }
+    const p = predefinite(g);
+    return p.length ? p.slice() : COL.slice(0, 6);
+  }
+  let stato = {linguetta: 'tutti', ordine: [], filtri: {}, cerca: ''};
+  try { Object.assign(stato, JSON.parse(sessionStorage.getItem(chiave)) || {}); } catch (e) { /* da capo */ }
+  if (['tutti', 'libri', 'articoli'].includes(D.genere)) stato.linguetta = D.genere;
+  if (!GENERI || !NOMI_GENERE[stato.linguetta]) stato.linguetta = 'tutti';
+  if (GENERI && D.evidenzia !== null && stato.linguetta !== 'tutti') {   // tornando dalla scheda, la sua linguetta
+    const l = libri.find(x => x.i === D.evidenzia);
+    if (l) stato.linguetta = l.g;
+  }
+  stato.colonne = colonneDi(stato.linguetta);
   const salva = () => {
-    localStorage.setItem(chiave + '-colonne', JSON.stringify({colonne: stato.colonne, base: BASE}));
-    sessionStorage.setItem(chiave, JSON.stringify({ordine: stato.ordine, filtri: stato.filtri, cerca: stato.cerca}));
+    localStorage.setItem(chiaveColonne(stato.linguetta), JSON.stringify({colonne: stato.colonne, base: base(stato.linguetta)}));
+    sessionStorage.setItem(chiave, JSON.stringify({linguetta: stato.linguetta, ordine: stato.ordine, filtri: stato.filtri, cerca: stato.cerca}));
   };
+  const parola = (n, g) => g === 'articoli' ? (n === 1 ? 'articolo' : 'articoli') : (n === 1 ? 'libro' : 'libri');
 
   // valori per le tendine
   const valori = {};
@@ -96,7 +115,9 @@
   function corpo() {
     const parole = piega(stato.cerca).split(/\s+/).filter(Boolean);
     const filtri = Object.entries(stato.filtri).filter(([c, f]) => f && COL.includes(c));
-    visibili = libri.filter(l => parole.every(w => l.t.includes(w)) && filtri.every(([c, f]) => {
+    const g = stato.linguetta;
+    const delGenere = g === 'tutti' ? libri : libri.filter(l => l.g === g);
+    visibili = delGenere.filter(l => parole.every(w => l.t.includes(w)) && filtri.every(([c, f]) => {
       if (f === VUOTE) return !l.v[c];
       if (A_TENDINA.includes(c)) return l.v[c] === f;
       return piega(l.v[c]).includes(piega(f));
@@ -134,8 +155,13 @@
         `<input type="checkbox" data-scegli="${l.i}"${scelti.has(l.i) ? ' checked' : ''} aria-label="Scegli"></td>${celle}</tr>`;
     }).join('');
     const n = visibili.length;
-    $('conteggio').textContent = n === libri.length ? `${n} ${n === 1 ? 'libro' : 'libri'}`
-      : `${n} ${n === 1 ? 'libro' : 'libri'} su ${libri.length}`;
+    const tot = delGenere.length;
+    $('conteggio').textContent = g === 'tutti' && GENERI
+      ? (n === tot ? `${n} ${n === 1 ? 'voce' : 'voci'}` : `${n} ${n === 1 ? 'voce' : 'voci'} su ${tot}`)
+      : (n === tot ? `${n} ${parola(n, g)}` : `${n} ${parola(n, g)} su ${tot}`);
+    $('testo-nessuno').textContent = tot ? 'Nessuna voce corrisponde alla ricerca.'
+      : (g === 'articoli' ? 'Nessun articolo in questa biblioteca.' : 'Nessun libro in questa biblioteca.');
+    linguette();
     $('nessuno').hidden = n > 0;
     $('descrizione-ordine').textContent = descrizione();
     $('azzera').hidden = !stato.ordine.length && !filtri.length && !stato.cerca;
@@ -162,8 +188,20 @@
     return t.join('\n') + (scelti.size > 5 ? `\n… e altri ${scelti.size - 5}` : '');
   }
 
+  function linguette() {
+    const nav = $('linguette');
+    nav.hidden = !GENERI;
+    if (!GENERI) return;
+    const conta = {tutti: libri.length, libri: 0, articoli: 0};
+    for (const l of libri) conta[l.g]++;
+    nav.innerHTML = ['tutti', 'libri', 'articoli'].map(g =>
+      `<button type="button" data-g="${g}" class="${g === stato.linguetta ? 'attiva' : ''}" aria-pressed="${g === stato.linguetta}">` +
+      `${NOMI_GENERE[g]} <span class="conteggio">${conta[g]}</span></button>`).join('');
+  }
+
   function descrizione() {
     const parti = [];
+    if (GENERI && stato.linguetta !== 'tutti') parti.push(stato.linguetta === 'libri' ? 'Solo libri' : 'Solo articoli e capitoli');
     parti.push(stato.ordine.length
       ? 'Ordinato per ' + stato.ordine.map(o => nome(o.c) + (o.giu ? ' (decrescente)' : '')).join(', poi ')
       : 'Ordine del catalogo (autore e titolo)');
@@ -216,7 +254,17 @@
   });
   $('menu-colonne').addEventListener('click', e => {
     if (e.target.id !== 'predefinite') return;
-    stato.colonne = PREDEFINITE.slice(); menuColonne(); tutto();
+    stato.colonne = predefinite(stato.linguetta).length ? predefinite(stato.linguetta) : COL.slice(0, 6);
+    menuColonne(); tutto();
+  });
+  $('linguette').addEventListener('click', e => {
+    const b = e.target.closest('button[data-g]'); if (!b || b.dataset.g === stato.linguetta) return;
+    stato.linguetta = b.dataset.g;
+    stato.colonne = colonneDi(stato.linguetta);
+    // filtri e ordinamenti su colonne che qui non si vedono non devono restare nascosti
+    for (const c of Object.keys(stato.filtri)) if (!stato.colonne.includes(c)) delete stato.filtri[c];
+    stato.ordine = stato.ordine.filter(o => stato.colonne.includes(o.c));
+    menuColonne(); tutto();
   });
   $('azzera').addEventListener('click', () => {
     stato.ordine = []; stato.filtri = {}; stato.cerca = ''; $('cerca').value = ''; tutto();

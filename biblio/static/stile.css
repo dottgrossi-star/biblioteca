@@ -66,6 +66,7 @@ table.catalogo { width: 100%; border-collapse: collapse; background: #fff; borde
 .copertina { float: right; max-height: 110px; margin: 0 0 8px 12px; border: 1px solid var(--linea); }
 .griglia { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 14px; }
 .campo { display: flex; flex-direction: column; gap: 3px; }
+.campo[hidden], .largo-nota[hidden] { display: none; }
 .campo > span { font-size: 13px; color: var(--tenue); }
 .campo.largo { grid-column: span 4; }
 .campo.importante > span { color: var(--accento); font-weight: 600; }
@@ -173,3 +174,11 @@ main.largo { max-width: none; padding-bottom: 16px; }
 .nota.attenzione { color: var(--attenzione); }
 .scelta-modo { display: flex; gap: 6px; align-items: center; margin-right: 18px; }
 .scelta-modo input { width: auto; flex: none; min-width: 0; }
+/* catalogo: linguette Tutti · Libri · Articoli */
+.linguette { display: flex; gap: 4px; margin: -4px 0 12px; border-bottom: 1px solid var(--linea); }
+.linguette[hidden] { display: none; }
+.linguette button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px 7px;
+  color: var(--tenue); cursor: pointer; margin-bottom: -1px; }
+.linguette button:hover { color: var(--inchiostro); }
+.linguette button.attiva { color: var(--accento); border-bottom-color: var(--accento); font-weight: 600; }
+.linguette .conteggio { font-size: 12px; font-weight: 400; color: var(--tenue); margin-left: 3px; }
