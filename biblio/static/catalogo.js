@@ -171,6 +171,13 @@
   function mostraScelti() {
     const n = scelti.size;
     $('barra-scelti').hidden = !n;
+    const sceltaTipo = document.querySelector('#modulo-tipo select');
+    if (sceltaTipo && !n) {                     // proposta utile: dai libri agli articoli e viceversa
+      const opz = [...sceltaTipo.options].map(o => o.value);
+      const verso = stato.linguetta === 'articoli' ? opz.find(t => genereDi(t) === 'libri')
+        : stato.linguetta === 'libri' ? opz.find(t => genereDi(t) === 'articoli') : null;
+      if (verso) sceltaTipo.value = verso;
+    }
     const mostrati = visibili.filter(l => scelti.has(l.i)).length;
     $('n-scelti').textContent = `${n} ${n === 1 ? 'libro scelto' : 'libri scelti'}` +
       (mostrati < n ? ` (${n - mostrati} non mostrati dai filtri)` : '');
@@ -305,6 +312,15 @@
       'Il catalogo di prima resta tra le copie di sicurezza.')) { e.preventDefault(); return; }
     e.target.elements.scelti.value = voci();
   });
+  const cambiaTipo = $('modulo-tipo');
+  if (cambiaTipo) {
+    cambiaTipo.addEventListener('submit', e => {
+      const n = scelti.size, tipo = cambiaTipo.elements.tipo.value;
+      if (!confirm(`Segnare ${n === 1 ? 'questa voce' : 'queste ' + n + ' voci'} come «${tipo}»?\n\n${elencoScelti()}\n\n` +
+        'Gli altri dati restano come sono.')) { e.preventDefault(); return; }
+      cambiaTipo.elements.scelti.value = voci();
+    });
+  }
   const sposta = $('modulo-sposta');
   if (sposta) {
     const aggiornaInventario = () => {

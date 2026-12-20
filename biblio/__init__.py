@@ -115,7 +115,7 @@ def create_app(cartella_dati=None):
                                firme=[C.firma_libro(l) for l in libri],
                                descrizione_colonne=[d for d in conf.descrizione() if d["visibile"]],
                                predefinite=conf.vista_predefinita(),
-                               per_tipo=CO.per_tipo(conf),
+                               per_tipo=CO.per_tipo(conf), tipi=conf.valori("Tipo") if CO.per_tipo(conf) else [],
                                predefinite_libri=CO.vista_per_genere(conf, "libri"),
                                predefinite_articoli=CO.vista_per_genere(conf, "articoli"),
                                righe=[[i] + [l.get(c) for c in conf.visibili] for i, l in enumerate(libri)],
@@ -142,6 +142,24 @@ def create_app(cartella_dati=None):
         n = len(tolti)
         flash(f"{'Eliminato' if n == 1 else f'Eliminati {n} libri:'} {elenco_titoli([l['Titolo'] for l in tolti])}. "
               "Il catalogo di prima resta tra le copie di sicurezza (Impostazioni).")
+        return redirect(url_for("elenco"))
+
+    @app.route("/libri/tipo", methods=["POST"])
+    def tipo_scelti():
+        tipo = request.form.get("tipo") or ""
+        try:
+            cambiati = cat.cambia_tipo(voci_scelte(), tipo)
+        except C.CatalogoCambiato as e:
+            flash(str(e) + " Nessuna voce è stata cambiata.", "errore")
+            return redirect(url_for("elenco"))
+        except CO.ErroreColonne as e:
+            flash(str(e), "errore")
+            return redirect(url_for("elenco"))
+        n = len(cambiati)
+        if n:
+            flash(f"{'Diventato' if n == 1 else f'Diventati {n}:'} «{tipo}» {elenco_titoli([l['Titolo'] for l in cambiati])}.")
+        else:
+            flash(f"Le voci scelte erano già «{tipo}».")
         return redirect(url_for("elenco"))
 
     @app.route("/libri/sposta", methods=["POST"])

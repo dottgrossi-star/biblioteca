@@ -25,7 +25,7 @@
   </span>
 </div>
 <p class="nota">Con le caselle a sinistra si scelgono più libri (quella in alto sceglie tutti quelli mostrati, anche filtrati;
-  con il tasto Maiuscole si sceglie un intervallo) per eliminarli o spostarli in un'altra biblioteca. Clic sul nome di una colonna per ordinare (un altro clic inverte, un terzo toglie); con il tasto
+  con il tasto Maiuscole si sceglie un intervallo) per eliminarli, spostarli in un'altra biblioteca{% if tipi %} o cambiarne il tipo (libro, articolo, capitolo){% endif %}. Clic sul nome di una colonna per ordinare (un altro clic inverte, un terzo toglie); con il tasto
   Maiuscole premuto si aggiunge una seconda colonna di ordinamento. Sotto i nomi si filtra colonna per colonna.
   Il file Excel del catalogo resta ordinato per autore e titolo.</p>
 
@@ -44,6 +44,16 @@
         <option value="nuovi">nuovi, della biblioteca di arrivo</option>
       </select></label>
     <button class="bottone piccolo">Sposta</button>
+  </form>
+  {% endif %}
+  {% if tipi %}
+  <form method="post" action="{{ url_for('tipo_scelti') }}" id="modulo-tipo" class="in-linea">
+    <input type="hidden" name="scelti">
+    <label>Cambia tipo in
+      <select name="tipo" required>
+        {% for t in tipi %}<option>{{ t }}</option>{% endfor %}
+      </select></label>
+    <button class="bottone piccolo">Cambia</button>
   </form>
   {% endif %}
   <form method="post" action="{{ url_for('elimina_scelti') }}" id="modulo-elimina">

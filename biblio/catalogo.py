@@ -649,6 +649,27 @@ class Catalogo:
             raise CatalogoCambiato("Nessun libro scelto.")
         return sorted(indici)
 
+    def cambia_tipo(self, voci, tipo):
+        """Cambia il «Tipo» (Libro, Articolo, Capitolo di libro…) di più voci con un solo salvataggio.
+
+        Restituisce i libri cambiati. Gli altri campi restano come sono: nella scheda si vedono secondo il tipo nuovo.
+        """
+        from . import colonne as K
+        conf = self.configurazione()
+        if not K.per_tipo(conf):
+            raise K.ErroreColonne("Questa biblioteca non ha la colonna «Tipo».")
+        if tipo not in (conf.valori("Tipo") or []):
+            raise K.ErroreColonne("Scegli il tipo.")
+        with self._lock:
+            libri = self.libri()
+            indici = self._scelti(libri, voci)
+            cambiati = [libri[i] for i in indici if (libri[i].get("Tipo") or "") != tipo]
+            for libro in cambiati:
+                libro["Tipo"] = tipo
+            if cambiati:
+                self._salva(libri, "tipo")
+            return cambiati
+
     def elimina_molti(self, voci):
         """Elimina più libri ([(indice, firma)]) con un solo salvataggio. Restituisce i libri eliminati."""
         with self._lock:

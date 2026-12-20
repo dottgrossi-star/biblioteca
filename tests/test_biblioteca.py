@@ -979,3 +979,36 @@ def test_libri_e_articoli_scheda_e_linguette(client, dati):
     cat = client.application.extensions["biblioteche"].catalogo("1")
     per = {m["c"]: m.get("per") for m in CO.campi_del_modulo(cat.configurazione())}
     assert per["Rivista"] == "articoli" and per["Editore"] == "libri" and per["Autore"] is None
+
+
+def test_cambiare_tipo_a_piu_voci(client, dati):
+    import json
+    client.post("/impostazioni/colonne", data={"azione": "modello", "modello": "articoli"})
+    cat = client.application.extensions["biblioteche"].catalogo("1")
+    libri = cat.libri()
+    scelti = [[i, C.firma_libro(libri[i])] for i in (2, 5)]
+    pagina = client.get("/").get_data(as_text=True)
+    assert 'id="modulo-tipo"' in pagina and "<option>Capitolo di libro</option>" in pagina
+
+    r = client.post("/libri/tipo", data={"scelti": json.dumps(scelti), "tipo": "Articolo"}, follow_redirects=True)
+    assert "Diventati 2: «Articolo»" in r.get_data(as_text=True)
+    dopo = cat.libri()
+    assert [dopo[i]["Tipo"] for i in (2, 5)] == ["Articolo", "Articolo"]
+    assert all(dopo[i][c] == libri[i][c] for i in (2, 5) for c in libri[i] if c != "Tipo")   # il resto non cambia
+    assert dopo[3]["Tipo"] in (None, "")
+
+    # una voce cambiata nel frattempo: nessuna si tocca
+    vecchie = [[2, C.firma_libro(libri[2])], [5, C.firma_libro(dopo[5])]]
+    r = client.post("/libri/tipo", data={"scelti": json.dumps(vecchie), "tipo": "Libro"}, follow_redirects=True)
+    assert "Nessuna voce è stata cambiata" in r.get_data(as_text=True)
+    assert cat.libri()[5]["Tipo"] == "Articolo"
+    # di nuovo libro
+    r = client.post("/libri/tipo", data={"scelti": json.dumps([[5, C.firma_libro(dopo[5])]]), "tipo": "Libro"},
+                    follow_redirects=True)
+    assert cat.libri()[5]["Tipo"] == "Libro" and "Diventato «Libro»" in r.get_data(as_text=True)
+    ws = openpyxl.load_workbook(dati / "catalogo.xlsx")["Catalogo completo"]
+    assert [c.value for c in ws[1]][:16] == C.COLONNE
+
+
+def test_senza_colonna_tipo_niente_cambia_tipo(client):
+    assert 'id="modulo-tipo"' not in client.get("/").get_data(as_text=True)

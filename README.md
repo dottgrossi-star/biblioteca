@@ -83,6 +83,9 @@ filtri; con il tasto Maiuscole si sceglie un intervallo). In basso compare una b
 **spostarli in un'altra biblioteca**. Spostando, le colonne aggiunte compilate vengono aggiunte anche nell'altra
 biblioteca, i file collegati (PDF…) vengono copiati, e per il numero di inventario si sceglie se tenere quello
 attuale o dare i numeri nuovi della biblioteca di arrivo. Prima di ogni modifica resta una copia di sicurezza.
+Se la biblioteca ha la colonna *Tipo*, la stessa barra serve anche a **cambiare il tipo** delle voci scelte (per
+esempio da Libro ad Articolo, o viceversa): cambia solo il tipo, gli altri dati restano. Dalla linguetta «Libri» il
+programma propone «Articolo», da «Articoli e capitoli» propone «Libro».
 
 ## Importa una cartella di PDF
 

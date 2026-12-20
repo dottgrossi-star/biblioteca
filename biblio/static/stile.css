@@ -188,3 +188,5 @@ dl.proposta dt { color: var(--tenue); }
 dl.proposta dd { margin: 0; }
 .voce-proposta { padding-top: 12px; padding-bottom: 8px; }
 .voce-proposta .campo { max-width: 640px; margin-top: 8px; }
+#modulo-tipo { flex-wrap: nowrap; gap: 6px; }
+#modulo-tipo select { width: auto; min-width: 0; }
