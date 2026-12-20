@@ -116,11 +116,27 @@ Articolo, Capitolo di libro), *Rivista*, *Volume e numero* e *DOI* (con questi n
 Clinica). Se fra i documenti importati ci sono articoli e la biblioteca non ha ancora queste colonne, la Biblioteca
 le aggiunge (dalla colonna R in poi, come tutte le colonne aggiunte) e compaiono nella scheda di ogni voce.
 
-**Completa i dati dei documenti già importati.** Nella stessa pagina, quando non c'è un'importazione in corso, il
-pulsante «Completa i dati» rilegge in sottofondo i file già in `documenti` a cui mancano tipo, rivista o DOI: se
-nel file c'è un DOI (o un ISBN) scrive nella scheda i dati che mancano. Riempie solo i campi vuoti (autore, titolo e
-quello che è già scritto non cambiano), non tocca i file né il loro nome, e salva il catalogo una volta sola, con
-la solita copia di sicurezza prima.
+**Completa i dati dei documenti già importati:** vedi «Completa dal web i campi vuoti» qui sotto (dal DOI
+scritto nel file, quando c'è).
+
+## Completa dal web i campi vuoti
+
+In **Controlli → Completa dal web i campi vuoti** (o dalla pagina Importa PDF) la Biblioteca cerca in rete le voci a
+cui manca qualcosa: per i libri editore, ISBN, anno, pagine e lingua; per gli articoli rivista, volume e numero, DOI e
+anno.
+
+- **Libri:** dall'ISBN, se c'è; altrimenti per titolo e autore nel Servizio Bibliotecario Nazionale (OPAC SBN) e, se
+  lì non ci sono, in Google Books. Le opere in più volumi («OPERE VOLUME PRIMO», «VOL. 2», «TOMO III») si cercano
+  volume per volume. Un libro ha spesso molte edizioni: se editore e anno già scritti indicano una sola edizione la
+  proposta è «sicura», altrimenti si sceglie l'edizione da un elenco (o nessuna).
+- **Articoli e capitoli:** in Crossref, dal DOI se c'è, dal DOI scritto nel file collegato, altrimenti per titolo,
+  autore e anno («sicura» se titolo e autore corrispondono bene, altrimenti «probabile», da controllare).
+
+La ricerca va in sottofondo (due o tre secondi per voce; si può fermare) e alla fine le proposte si rivedono: le
+sicure sono già spuntate. Si scrivono solo i campi vuoti: autore, titolo e quello che c'è già non cambiano, i file
+non si toccano, e prima di salvare si fa la solita copia di sicurezza. Le voci già cercate o rivedute non si
+ripropongono, salvo con «Cerca di nuovo anche le voci già cercate». Ai cataloghi in rete si mandano solo titolo, autore
+e anno (o ISBN e DOI). Lo stato della ricerca è in `completamento.json`, nella cartella della biblioteca.
 
 ## Libri e articoli nello stesso catalogo
 

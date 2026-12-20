@@ -3,7 +3,10 @@
 {% block contenuto %}
 <div class="intestazione">
   <h1>Controlli sul catalogo</h1>
-  <a class="bottone primario" href="{{ url_for('controlli_excel') }}">Scarica l'elenco in Excel</a>
+  <span class="azioni" style="margin:0">
+    <a class="bottone" href="{{ url_for('completa') }}">Completa dal web i campi vuoti…</a>
+    <a class="bottone primario" href="{{ url_for('controlli_excel') }}">Scarica l'elenco in Excel</a>
+  </span>
 </div>
 {% if inventario %}
 <p class="nota">Il numero di inventario è <strong>«progressivo-anno»</strong>: il progressivo non ricomincia mai

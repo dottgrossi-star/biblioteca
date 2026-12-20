@@ -195,7 +195,13 @@ TIPI_CROSSREF = {"journal-article": "Articolo", "book-chapter": "Capitolo di lib
 
 
 def da_crossref(doi):
-    m = R._get_json("https://api.crossref.org/works/" + urllib.parse.quote(doi, safe="/"))["message"]
+    return da_crossref_scheda(R._get_json("https://api.crossref.org/works/" + urllib.parse.quote(doi, safe="/"))["message"],
+                              doi)
+
+
+def da_crossref_scheda(m, doi=None):
+    """I campi del catalogo da una scheda di Crossref."""
+    doi = doi or (m.get("DOI") or "").lower() or None
     autori = [f"{a.get('family', '')}, {a.get('given', '')}".strip(", ") for a in m.get("author") or [] if a.get("family")]
     data = (m.get("issued") or m.get("published-print") or m.get("published-online") or {}).get("date-parts") or [[None]]
     volume = m.get("volume") or ""
@@ -500,11 +506,10 @@ def importa(cat, documenti, voci, sposta=False, aggiunte=None):
     return fatte, errori
 
 
-# ---------------------------------------------------------------- completa i documenti già in catalogo
+# ---------------------------------------------------------------- dati sicuri di un file (per completa.py)
 
 # i campi che si possono riempire (solo se vuoti): autore e titolo restano sempre come sono
 DA_COMPLETARE = ["Tipo", "Rivista", "Volume e numero", "DOI", "Editore", "ISBN", "Data"]
-_completamenti = {}   # cartella della biblioteca -> {"totale", "fatti", "trovati", "aggiornati", "finito"}
 
 
 def dati_sicuri(percorso, editori=()):
@@ -532,66 +537,3 @@ def dati_sicuri(percorso, editori=()):
         campi = dict(campi or {}, ISBN=isbn, Tipo="Libro")
         return {c: campi.get(c) or "" for c in DA_COMPLETARE if campi.get(c)}
     return {}
-
-
-def da_completare(libri, conf, documenti):
-    """[(collegamento, percorso del file)] dei documenti in catalogo a cui mancano dati di pubblicazione."""
-    colonne_link = [c for c in conf.extra if conf.tipo(c) == "collegamento"]
-    vuoti = [c for c in ("Tipo", "Rivista", "DOI") if c in conf.extra]
-    risultato, visti = [], set()
-    for libro in libri:
-        if vuoti and all((libro.get(c) or "").strip() for c in vuoti):
-            continue
-        for c in colonne_link:
-            genere, nome = CO.collegamento(libro.get(c))
-            if genere != "documento" or os.path.splitext(nome)[1].lower() not in (".pdf", ".pages"):
-                continue
-            percorso = os.path.join(documenti, nome)
-            if os.path.isfile(percorso) and libro[c] not in visti:
-                visti.add(libro[c])
-                risultato.append((libro[c], percorso))
-                break
-    return risultato
-
-
-def stato_completamento(cartella_bibl):
-    return _completamenti.get(cartella_bibl)
-
-
-def avvia_completamento(cat, cartella_bibl, documenti, editori=()):
-    """Rilegge in sottofondo i file già in «documenti» e riempie i dati di pubblicazione che mancano.
-
-    I file non si toccano (né il nome né il contenuto); nel catalogo si scrivono solo campi vuoti.
-    Restituisce le colonne aggiunte, o None se c'è già un completamento in corso.
-    """
-    with _lock:
-        attuale = _completamenti.get(cartella_bibl)
-        if attuale and not attuale["finito"]:
-            return None
-        aggiunte = cat.aggiungi_colonne_pubblicazione()
-        lista = da_completare(cat.libri(), cat.configurazione(), documenti)
-        stato = {"totale": len(lista), "fatti": 0, "trovati": 0, "aggiornati": 0, "finito": False, "errore": ""}
-        _completamenti[cartella_bibl] = stato
-
-        def lavora():
-            trovati = {}
-            try:
-                for collegamento, percorso in lista:
-                    try:
-                        campi = dati_sicuri(percorso, editori)
-                    except Exception:     # noqa: BLE001 - un file rovinato non ferma gli altri
-                        campi = {}
-                    if campi:
-                        trovati[collegamento] = campi
-                        stato["trovati"] += 1
-                    stato["fatti"] += 1
-                stato["aggiornati"] = cat.completa_documenti(trovati)
-            except Exception as e:     # noqa: BLE001
-                stato["errore"] = str(e)
-            finally:
-                stato["finito"] = True
-
-        t = threading.Thread(target=lavora, daemon=True)
-        t.start()
-        stato["_thread"] = t
-        return aggiunte

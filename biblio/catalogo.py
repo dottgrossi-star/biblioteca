@@ -606,34 +606,37 @@ class Catalogo:
                 libri.insert(posizione_inserimento(libri, libro), libro)
             self._salva(libri, motivo)
 
-    def completa_documenti(self, trovati):
-        """trovati: {valore del collegamento: {campo: valore}}. Riempie solo i campi vuoti (mai Autore e Titolo).
+    def completa_campi(self, scelte):
+        """scelte: [(firma della voce, {campo: valore})]. Riempie solo i campi vuoti (mai Autore e Titolo).
 
-        I libri si ritrovano dal collegamento, non dalla posizione: intanto il catalogo può essere cambiato.
-        Restituisce quanti libri sono cambiati.
+        Le voci si ritrovano dalla firma: se nel frattempo una voce è cambiata, non si tocca.
+        Restituisce (voci completate, voci non trovate).
         """
-        if not trovati:
-            return 0
+        if not scelte:
+            return 0, 0
         with self._lock:
             conf = self.configurazione()
-            link = [c for c in conf.extra if conf.tipo(c) == "collegamento"]
             libri = self.libri()
-            cambiati = 0
+            per_firma = {}
             for libro in libri:
-                campi = next((trovati[libro[c]] for c in link if libro.get(c) in trovati), None)
-                if not campi:
+                per_firma.setdefault(firma_libro(libro), []).append(libro)
+            cambiati, saltati = 0, 0
+            for firma, campi in scelte:
+                trovati = per_firma.get(firma)
+                if not trovati:
+                    saltati += 1
                     continue
-                prima = dict(libro)
-                for campo, valore in campi.items():
-                    if campo in ("Autore", "Titolo") or campo not in libro or not conf.usa(campo):
-                        continue
-                    if not str(libro.get(campo) or "").strip() and valore:
-                        libro[campo] = conf.normalizza(campo, valore)
-                if libro != prima:
-                    cambiati += 1
+                for libro in trovati:
+                    prima = dict(libro)
+                    for campo, valore in campi.items():
+                        if campo in ("Autore", "Titolo") or campo not in libro or not conf.usa(campo):
+                            continue
+                        if not str(libro.get(campo) or "").strip() and valore:
+                            libro[campo] = conf.normalizza(campo, valore)
+                    cambiati += libro != prima
             if cambiati:
                 self._salva(libri, "completamento")
-            return cambiati
+            return cambiati, saltati
 
     def _scelti(self, libri, voci):
         """Gli indici dei libri scelti, dopo aver controllato che nessuno sia cambiato nel frattempo."""

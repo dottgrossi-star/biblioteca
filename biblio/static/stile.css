@@ -182,3 +182,9 @@ main.largo { max-width: none; padding-bottom: 16px; }
 .linguette button:hover { color: var(--inchiostro); }
 .linguette button.attiva { color: var(--accento); border-bottom-color: var(--accento); font-weight: 600; }
 .linguette .conteggio { font-size: 12px; font-weight: 400; color: var(--tenue); margin-left: 3px; }
+/* completa dal web */
+dl.proposta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 8px 0 4px 26px; font-size: 14px; }
+dl.proposta dt { color: var(--tenue); }
+dl.proposta dd { margin: 0; }
+.voce-proposta { padding-top: 12px; padding-bottom: 8px; }
+.voce-proposta .campo { max-width: 640px; margin-top: 8px; }

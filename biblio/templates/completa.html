@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block titolo %}Completa dal web – Biblioteca{% endblock %}
+{% block contenuto %}
+{% set voci = stato.voci or [] %}
+{% if in_corso %}<meta http-equiv="refresh" content="3">{% endif %}
+<div class="intestazione"><h1>Completa dal web i campi vuoti</h1></div>
+
+<p class="nota">La Biblioteca cerca nei cataloghi in rete le voci a cui manca qualcosa: i <strong>libri</strong> nel Servizio
+  Bibliotecario Nazionale (OPAC SBN) e in Google Books, gli <strong>articoli</strong> e i capitoli in Crossref (dal DOI, dal
+  DOI scritto nel file collegato o da titolo, autore e anno). Ai cataloghi si mandano solo titolo, autore e anno.
+  Nulla si scrive da solo: rivedi le proposte e conferma. Si riempiono solo i campi vuoti; autore, titolo e quello
+  che è già scritto non cambiano.</p>
+
+{% if in_corso %}
+  <div class="riquadro">
+    <p class="avviso attenzione" style="margin-top:0">Cerco in rete: {{ stato.fatti }} di {{ stato.totale }} voci…
+      proposte trovate finora: {{ voci|length }}. La pagina si aggiorna da sola; puoi usare il programma intanto.</p>
+    <form method="post"><button class="bottone" name="azione" value="ferma">Ferma la ricerca</button>
+      <span class="nota">Le proposte già trovate restano da rivedere.</span></form>
+  </div>
+
+{% elif voci %}
+  {% set sicure = voci|selectattr('stato', 'equalto', 'sicura')|list %}
+  {% set probabili = voci|selectattr('stato', 'equalto', 'probabile')|list %}
+  {% set edizioni = voci|selectattr('stato', 'equalto', 'edizioni')|list %}
+  <form method="post" id="proposte">
+    <div class="riquadro">
+      {% macro n(k, uno, piu) %}{{ k }} {{ uno if k == 1 else piu }}{% endmacro %}
+      <p style="margin-top:0">{{ n(voci|length, 'proposta', 'proposte') }}: {{ n(sicure|length, 'sicura', 'sicure') }} (già spuntate),
+        {{ n(probabili|length, 'probabile', 'probabili') }} (da controllare),
+        {{ n(edizioni|length, 'libro', 'libri') }} con più edizioni (scegli quella che hai).</p>
+      <div class="azioni">
+        <button class="bottone primario" name="azione" value="scrivi">Scrivi i dati scelti</button>
+        <button type="button" class="bottone piccolo" data-tutte="1">Spunta tutte</button>
+        <button type="button" class="bottone piccolo" data-tutte="0">Togli tutte le spunte</button>
+        <button class="bottone pericolo" name="azione" value="lascia"
+                onclick="return confirm('Lasciare perdere queste proposte? Il catalogo non cambia.')">Lascia perdere</button>
+      </div>
+    </div>
+
+    {% macro intestazione(v) %}
+      <a href="{{ url_for('libro', indice=v.indice) }}" target="_blank">{{ v.titolo }}</a>
+      <span class="tenue">– {{ v.autore or 'senza autore' }}</span>
+    {% endmacro %}
+    {% macro campi(c) %}
+      <dl class="proposta">{% for k, x in c.items() %}<dt>{{ nomi.get(k, k) }}</dt><dd>{{ x }}</dd>{% endfor %}</dl>
+    {% endmacro %}
+
+    {% for gruppo, titolo in [(sicure, 'Sicure'), (probabili, 'Probabili: controlla che sia proprio questo')] if gruppo %}
+      <h2>{{ titolo }}</h2>
+      {% for v in gruppo %}
+      <section class="riquadro voce-proposta">
+        <label class="in-linea importa-testa"><input type="checkbox" name="scelto-{{ v.id }}" value="1" {% if v.scelto %}checked{% endif %}>
+          <span>{{ intestazione(v) }}</span></label>
+        {% if v.trovato %}<p class="nota">Trovato: «{{ v.trovato }}»</p>{% endif %}
+        {{ campi(v.campi) }}
+        <p class="nota">Fonte: {{ v.fonte }}{% if v.link %} · <a href="{{ v.link }}" target="_blank" rel="noopener">vedi la scheda</a>{% endif %}</p>
+      </section>
+      {% endfor %}
+    {% endfor %}
+
+    {% if edizioni %}
+      <h2>Libri con più edizioni</h2>
+      <p class="nota">Editore e anno già scritti non bastano a capire quale edizione hai: sceglila, oppure lascia
+        «nessuna» (se non la conosci, guarda il frontespizio).</p>
+      {% for v in edizioni %}
+      <section class="riquadro voce-proposta">
+        <div class="importa-testa">{{ intestazione(v) }}</div>
+        <label class="campo"><span>Edizione ({{ v.fonte }})</span>
+          <select name="edizione-{{ v.id }}">
+            <option value="">— nessuna —</option>
+            {% for e in v.edizioni %}<option value="{{ loop.index0 }}">{{ e.etichetta }}</option>{% endfor %}
+          </select></label>
+        {% if v.altre %}<p class="nota">E altre {{ v.altre }} edizioni non elencate.</p>{% endif %}
+      </section>
+      {% endfor %}
+    {% endif %}
+
+    <div class="azioni"><button class="bottone primario" name="azione" value="scrivi">Scrivi i dati scelti</button></div>
+  </form>
+
+{% else %}
+  {% if stato.finito and stato.totale %}
+    <div class="avviso ok">Ultima ricerca: {{ stato.fatti }} voci di {{ stato.totale }}{% if stato.fatti < stato.totale %} (fermata prima della fine){% endif %}.
+      {% if stato.errori %}{{ stato.errori }} non si sono potute cercare (rete assente?).{% endif %}</div>
+  {% endif %}
+  <form class="riquadro" method="post">
+    <input type="hidden" name="azione" value="avvia">
+    {% if per_tipo %}
+      <div class="in-linea">
+        {% for a, nome in [('tutti', 'Tutto'), ('libri', 'Solo i libri'), ('articoli', 'Solo articoli e capitoli')] %}
+          <label class="scelta-modo"><input type="radio" name="ambito" value="{{ a }}" {{ 'checked' if loop.first }}>
+            {{ nome }} ({{ conta[a][0] }})</label>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p style="margin-top:0">Libri con campi vuoti da cercare: <strong>{{ conta.tutti[0] }}</strong>.</p>
+    {% endif %}
+    {% set gia = conta.tutti[1] - conta.tutti[0] %}
+    {% if gia %}
+      <label class="in-linea"><input type="checkbox" name="riprova" value="1">
+        Cerca di nuovo anche le {{ gia }} voci già cercate (senza risultato, o già riviste)</label>
+    {% endif %}
+    <p class="nota">Ci vogliono due o tre secondi per voce{% if conta.tutti[0] > 60 %}: per {{ conta.tutti[0] }} voci circa
+      {{ (conta.tutti[0] * 2.5 / 60)|round|int }} minuti, in sottofondo (si può fermare quando vuoi){% endif %}.</p>
+    <div class="azioni"><button class="bottone primario" {% if not conta.tutti[1] %}disabled{% endif %}>Cerca in rete</button></div>
+  </form>
+{% endif %}
+{% endblock %}
+{% block script %}
+<script>
+document.querySelectorAll('[data-tutte]').forEach(b => b.addEventListener('click', () =>
+  document.querySelectorAll('#proposte input[type=checkbox][name^="scelto-"]').forEach(c => { c.checked = b.dataset.tutte === '1'; })));
+</script>
+{% endblock %}

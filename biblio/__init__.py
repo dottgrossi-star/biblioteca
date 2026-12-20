@@ -17,6 +17,7 @@ from . import aggiornamento as A
 from . import biblioteche as B
 from . import catalogo as C
 from . import colonne as CO
+from . import completa as CP
 from . import controlli as K
 from . import foto as F
 from . import importa as I
@@ -308,20 +309,6 @@ def create_app(cartella_dati=None):
                 if not I.avvia_analisi(cartella_bibl, cartella, editori, cartella_documenti()):
                     flash("C'è già un'analisi in corso.", "errore")
                 return redirect(url_for("importa"))
-            if azione == "completa":
-                if not I.colonna_collegamento(cat.configurazione()):
-                    flash("Questa biblioteca non ha una colonna di tipo collegamento: non ci sono documenti da completare.",
-                          "errore")
-                    return redirect(url_for("importa"))
-                # al lavoro in sottofondo va il catalogo vero, non il «cat» legato alla richiesta
-                aggiunte = I.avvia_completamento(bibl.catalogo(corrente_id()), cartella_bibl, cartella_documenti(),
-                                                 C.valori_frequenti(cat.libri(), "Editore"))
-                if aggiunte is None:
-                    flash("Il completamento è già in corso.", "errore")
-                elif aggiunte:
-                    flash("Ho aggiunto al catalogo le colonne " + ", ".join(f"«{c}»" for c in aggiunte)
-                          + ": le trovi nella scheda di ogni documento.")
-                return redirect(url_for("importa"))
             stato = I.leggi_stato(cartella_bibl)
             if azione == "annulla":
                 I.scrivi_stato(cartella_bibl, {})
@@ -364,9 +351,6 @@ def create_app(cartella_dati=None):
             v["nome_nuovo"] = I.nome_file(v["proposta"], os.path.splitext(v["percorso"])[1])
             v["doppioni"] = [l.get("Titolo") for _, l, _ in C.possibili_doppioni(libri, v["proposta"])][:2]
         return render_template("importa.html", stato=stato, in_corso=I.in_corso(cartella_bibl),
-                               completamento=I.stato_completamento(cartella_bibl),
-                               da_completare=len(I.da_completare(libri, conf, cartella_documenti()))
-                               if I.colonna_collegamento(conf) else 0,
                                cartella=request.args.get("cartella") or stato.get("cartella") or "",
                                dal_computer=dal_computer(), collegamento=I.colonna_collegamento(conf),
                                quasi=I.colonna_quasi_collegamento(conf), nome_tipo=CO.TIPI["collegamento"].split(" (")[0],
@@ -420,6 +404,50 @@ def create_app(cartella_dati=None):
         return jsonify(ok=True, campi=campi, fonte=fonte, doppioni=_descrivi_doppioni(libri, campi))
 
     # ------------------------------------------------------------ controlli
+
+    # ------------------------------------------------------------ completa dal web i campi vuoti
+
+    @app.route("/completa", methods=["GET", "POST"])
+    def completa():
+        cartella_bibl = bibl.cartella(corrente_id())
+        if request.method == "POST":
+            azione = request.form.get("azione")
+            if azione == "avvia":
+                ambito = request.form.get("ambito") if request.form.get("ambito") in ("libri", "articoli") else "tutti"
+                # al lavoro in sottofondo va il catalogo vero, non il «cat» legato alla richiesta
+                if not CP.avvia(bibl.catalogo(corrente_id()), cartella_bibl, ambito,
+                                riprova=request.form.get("riprova") == "1",
+                                editori=C.valori_frequenti(cat.libri(), "Editore"), documenti=cartella_documenti()):
+                    flash("C'è già una ricerca in corso.", "errore")
+            elif azione == "ferma":
+                CP.ferma(cartella_bibl)
+            elif azione == "lascia":
+                CP.lascia(cartella_bibl)
+            elif azione == "scrivi":
+                if CP.in_corso(cartella_bibl):
+                    flash("Aspetta che la ricerca finisca, o fermala.", "errore")
+                    return redirect(url_for("completa"))
+                scelte = {}
+                for v in CP.leggi_stato(cartella_bibl).get("voci") or []:
+                    if v["stato"] == "edizioni":
+                        k = request.form.get(f"edizione-{v['id']}", "")
+                        if k.isdigit():
+                            scelte[v["id"]] = int(k)
+                    elif request.form.get(f"scelto-{v['id']}") == "1":
+                        scelte[v["id"]] = None
+                cambiati, saltati = CP.scrivi(cat, cartella_bibl, scelte, C.valori_frequenti(cat.libri(), "Editore"))
+                flash(f"Completate {cambiati} {'voce' if cambiati == 1 else 'voci'}."
+                      + (f" {saltati} non toccate perché cambiate nel frattempo." if saltati else ""))
+            return redirect(url_for("completa"))
+        conf = cat.configurazione()
+        libri = cat.libri()
+        stato = CP.leggi_stato(cartella_bibl)
+        cercate = set(stato.get("cercate") or [])
+        conta = {a: (len(CP.da_cercare(libri, conf, a, cercate)), len(CP.da_cercare(libri, conf, a)))
+                 for a in ("tutti", "libri", "articoli")}
+        nomi = {c: conf.nome(c) for c in conf.tutte}
+        return render_template("completa.html", stato=stato, in_corso=CP.in_corso(cartella_bibl), conta=conta,
+                               per_tipo=CO.per_tipo(conf), nomi=nomi, **comuni())
 
     @app.route("/controlli")
     def controlli():

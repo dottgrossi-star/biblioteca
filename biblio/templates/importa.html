@@ -2,8 +2,7 @@
 {% block titolo %}Importa una cartella – Biblioteca{% endblock %}
 {% block contenuto %}
 {% set voci = stato.voci or [] %}
-{% set completa_in_corso = completamento and not completamento.finito %}
-{% if in_corso or completa_in_corso %}<meta http-equiv="refresh" content="3">{% endif %}
+{% if in_corso %}<meta http-equiv="refresh" content="3">{% endif %}
 <div class="intestazione"><h1>Importa una cartella di PDF</h1></div>
 
 {% if not collegamento %}
@@ -40,27 +39,12 @@
 </form>
 {% endif %}
 
-{% if collegamento and not voci and not in_corso %}
+{% if not voci and not in_corso %}
 <div class="riquadro">
-  <h2 style="margin-top:0">Dati di pubblicazione dei documenti già importati</h2>
-  {% if completa_in_corso %}
-    <p class="avviso attenzione">Rileggo i documenti: {{ completamento.fatti }} di {{ completamento.totale }}… (la pagina si aggiorna da sola)</p>
-  {% else %}
-    {% if completamento %}
-      <p class="avviso {{ 'errore' if completamento.errore else 'ok' }}">{% if completamento.errore %}Qualcosa non è andato: {{ completamento.errore }}{% else %}Ho riletto
-        {{ completamento.totale }} documenti: riconosciuti con certezza {{ completamento.trovati }}, schede completate
-        {{ completamento.aggiornati }}.{% endif %}</p>
-    {% endif %}
-    <p class="nota" style="margin-top:0">Per gli articoli (e i libri) già nel catalogo a cui mancano tipo, rivista, volume e numero o DOI,
-      la Biblioteca rilegge il file e, se trova il DOI o l'ISBN, scrive nella scheda i dati che mancano. Si riempiono solo i
-      campi vuoti: autore, titolo e quello che hai già scritto non cambiano, e i file restano con il loro nome.
-      Se nel catalogo non ci sono ancora le colonne «Tipo», «Rivista», «Volume e numero» e «DOI», vengono aggiunte.</p>
-    <form method="post" class="azioni">
-      <button class="bottone" name="azione" value="completa" {% if not da_completare %}disabled{% endif %}>Completa i dati
-        {%- if da_completare %} ({{ da_completare }} documenti){% endif %}</button>
-      {% if not da_completare %}<span class="nota">Nessun documento con dati da completare.</span>{% endif %}
-    </form>
-  {% endif %}
+  <h2 style="margin-top:0">Dati di pubblicazione dei documenti già nel catalogo</h2>
+  <p class="nota" style="margin-top:0">Per gli articoli e i libri a cui mancano rivista, volume e numero, DOI, editore o anno,
+    la Biblioteca può cercarli in rete (anche dal DOI scritto nel file collegato) e proporteli da confermare.</p>
+  <a class="bottone" href="{{ url_for('completa') }}">Completa dal web i campi vuoti…</a>
 </div>
 {% endif %}
 

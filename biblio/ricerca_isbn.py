@@ -8,6 +8,9 @@ import json
 import os
 import re
 import ssl
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -37,10 +40,24 @@ def _contesto_ssl():
         return ssl.create_default_context()
 
 
+# nelle ricerche lunghe in sottofondo (completa.py), se un catalogo risponde «troppe richieste» si aspetta e si riprova
+pazienza = threading.local()
+ATTESE = (5, 20, 60)
+
+
 def _get_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Biblioteca/1.0"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT, context=_contesto_ssl()) as r:
-        return json.loads(r.read().decode("utf-8"))
+    attese = list(ATTESE) if getattr(pazienza, "attiva", False) else []
+    while True:
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_contesto_ssl()) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503) or not attese:
+                raise
+            dopo = e.headers.get("Retry-After") if e.headers else None
+            time.sleep(min(int(dopo), 120) if dopo and dopo.isdigit() else attese[0])
+            attese.pop(0)
 
 
 # ---------------------------------------------------------------- ISBN
@@ -237,10 +254,15 @@ def da_sbn(isbn):
             break
     if not schede:
         return None
+    return scheda_sbn(schede[0])
+
+
+def scheda_sbn(breve):
+    """Dalla scheda breve di una ricerca SBN: i dati completi (se la scheda intera non arriva, quelli brevi)."""
     try:
-        v = _get_json(SBN + "full.json?" + urllib.parse.urlencode({"bid": schede[0]["codiceIdentificativo"]}))
+        v = _get_json(SBN + "full.json?" + urllib.parse.urlencode({"bid": breve["codiceIdentificativo"]}))
     except Exception:
-        v = schede[0]
+        v = breve
     titolo_intero = re.sub(r"[*\x88\x89]", "", v.get("titolo") or "")
     titolo = re.split(r"\s+/\s*", titolo_intero, maxsplit=1)[0].strip()
     titolo, _, sottotitolo = (x.strip() for x in titolo.partition(" : "))
