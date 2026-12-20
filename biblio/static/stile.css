@@ -156,6 +156,17 @@ table.elenco-biblioteche { width: 100%; border-collapse: collapse; }
 .barra-scelti[hidden], .barra-scelti label[hidden] { display: none; }
 @media (min-width: 900px) { .barra-scelti { flex-wrap: nowrap; white-space: nowrap; } }
 .contenitore-tabella { margin-bottom: 90px; }   /* le ultime righe non restano sotto la barra dei libri scelti */
+/* catalogo: tutta la larghezza della finestra, allineato al menu della biblioteca; le colonne che non ci stanno
+   si raggiungono scorrendo la tabella di lato, con le intestazioni sempre in vista */
+main.largo { max-width: none; padding-bottom: 16px; }
+.contenitore-tabella { overflow: auto; max-height: calc(100vh - 53px - 32px); margin-bottom: 0;
+  border: 1px solid var(--linea); background: #fff; }
+.barra-scelti:not([hidden]) ~ .contenitore-tabella table { margin-bottom: 80px; }   /* spazio per la barra dei libri scelti */
+.contenitore-tabella table.catalogo { border: 0; }
+.contenitore-tabella .catalogo thead { top: 0; }                 /* resta ferma tutta l'intestazione (nomi e filtri) */
+.contenitore-tabella .catalogo th { position: static; border-bottom: 0; }
+.contenitore-tabella .catalogo thead tr { background: #fff; }
+.contenitore-tabella .catalogo thead tr:last-child { box-shadow: inset 0 -2px 0 var(--linea); }
 .importa-voce.spento { opacity: .55; }
 .importa-testa { gap: 10px; }
 .importa-testa input[type=checkbox] { width: 20px; height: 20px; flex: none; min-width: 0; }

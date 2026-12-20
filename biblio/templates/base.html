@@ -29,7 +29,7 @@
        {% if aggiornamento_disponibile %}title="È disponibile una nuova versione del programma"{% endif %}>Impostazioni{% if aggiornamento_disponibile %} <span class="pallino">aggiornamento</span>{% endif %}</a>
   </nav>
 </header>
-<main>
+<main class="{% block classe_main %}{% endblock %}">
   {% with messaggi = get_flashed_messages(with_categories=true) %}
     {% for categoria, m in messaggi %}
       <div class="avviso {{ 'errore' if categoria == 'errore' else 'ok' }}">{{ m }}</div>
